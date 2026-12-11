@@ -324,6 +324,7 @@
   const NOKEY = 'API anahtarı yok. Bu servis için anahtarını ekleyip "Kaydet"e bas.';
   function show(v) {
     on = v;
+    if (on) mark.classList.add('hidden'); else setTimeout(markPage, 0);
     sheet.classList.toggle('hidden', !on);
     btn.classList.toggle('on', on);
     if (on) translatePage(true); else seq++;
@@ -424,6 +425,7 @@
     };
     await Promise.all(Array.from({ length: PARALLEL }, worker));
     if (job.bookId !== id) return;
+    bookShare();
     if (job.state === 'running') { job.state = queue.length || failed ? 'paused' : 'done'; if (job.state === 'done') App.toast(`Kitap çevrildi: ${job.title}`); }
     jobChanged();
   }
@@ -437,6 +439,8 @@
   function bookBox() {
     const mk = (text, isOn, fn) => h('button', { class: isOn ? 'on' : '', onclick: fn }, text);
     const box = h('div', { class: 'aitr-book' }, h('h3', {}, 'Tüm kitap'));
+    if (share && share.total && job.state !== 'running') box.append(h('p', { class: 'aitr-share' },
+      share.done === share.total ? 'Bu kitabın tamamı çevrilmiş.' : share.done ? `Bu kitabın %${Math.max(1, Math.floor(share.done / share.total * 100))}'i çevrilmiş (${share.done} / ${share.total} paragraf). Çevrilmiş yerler tekrar gönderilmez.` : 'Bu kitabın henüz çevrilmiş yeri yok.'));
     const cur = App.cur, mine = cur && job.bookId === cur.entry.id;
     const bar = () => h('div', { class: 'aitr-prog' }, h('i', { style: `width:${Math.floor(job.done / Math.max(1, job.total) * 100)}%` }));
     const st = mine ? job.state : (job.state === 'running' || job.state === 'paused') ? 'other' : 'idle';
@@ -575,7 +579,21 @@
   }
   const renderPop = () => pop.replaceChildren(h('h2', {}, 'Sayfa çevirisi'), ...form(renderPop, true));
   function closePop() { pop.classList.add('hidden'); }
-  function openPop() { popErr = ''; return loadKeys().then(() => { renderPop(); pop.classList.remove('hidden'); }); }
+  function openPop() { popErr = ''; bookShare(); return loadKeys().then(() => { renderPop(); pop.classList.remove('hidden'); }); }
+  // Kitabın ne kadarının (seçili dil çiftinde) çevrildiği; kitap okunur, sonuç kitap+dil başına saklanır.
+  const shareCache = {};
+  let share = null;
+  async function bookShare() {
+    const cur = App.cur;
+    if (!cur || cur.pdf) { share = null; return; }
+    const c = cfg(), k = cur.entry.id + '|' + pkey(c, '');
+    await loadStore(cur.entry.id);
+    const all = shareCache[k] || (shareCache[k] = await bookBlocks(cur, c));
+    if (App.cur !== cur) return;
+    const done = all.filter(b => store.map[b.key]).length;
+    share = { done, total: all.length };
+    if (!pop.classList.contains('hidden') && job.state !== 'running') renderPop();
+  }
   document.addEventListener('mousedown', e => { if (!pop.classList.contains('hidden') && !pop.contains(e.target) && !e.target.closest('#btn-aitr')) closePop(); });
   const btn = App.addToolButton({
     id: 'btn-aitr', title: 'Sayfayı çevir (yapay zekâ, kendi API anahtarınla)',
@@ -583,7 +601,25 @@
     onclick: () => { if (pop.classList.contains('hidden')) openPop(); else closePop(); },
   });
   let pageT = 0;
-  App.on('page', () => { if (on) { clearTimeout(pageT); pageT = setTimeout(() => translatePage(false), 350); } });   // hızlı sayfa çevirirken her sayfa için istek atma
+  App.on('page', () => { if (on) { clearTimeout(pageT); pageT = setTimeout(() => translatePage(false), 350); } markPage(); });
+  // Özgün metni okurken bu sayfanın çevirisi kayıtlıysa sağ üstte "文 Çevrildi" görünür; basınca ücretsiz açılır.
+  const mark = h('button', { id: 'aitr-mark', class: 'hidden', title: 'Bu sayfanın çevirisi kayıtlı; göstermek ücretsizdir', onclick: () => show(true) });
+  $('#stage').append(mark);
+  let markT = 0;
+  function markPage() {
+    clearTimeout(markT);
+    markT = setTimeout(async () => {
+      const cur = App.cur;
+      if (!cur || cur.pdf || on) return mark.classList.add('hidden');
+      await loadStore(cur.entry.id);
+      if (App.cur !== cur || on) return;
+      const c = cfg(), blocks = pageBlocks();
+      const n = blocks.filter(b => store.map[pkey(c, b.text)]).length;
+      mark.textContent = !n ? '' : n === blocks.length ? '文 Çevrildi' : `文 Kısmen çevrildi (${n}/${blocks.length})`;
+      mark.classList.toggle('hidden', !n);
+    }, 250);
+  }
+  App.on('close', () => mark.classList.add('hidden'));   // hızlı sayfa çevirirken her sayfa için istek atma
   App.on('close', () => { closePop(); if (on) show(false); flush(); });
   App.on('open', () => {
     btn.classList.toggle('na', !!(App.cur && App.cur.pdf));

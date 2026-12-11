@@ -1,7 +1,7 @@
 {
   "name": "murekkep",
   "productName": "Mürekkep",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "E-ink görünümlü kitap okuyucu (EPUB, PDF, TXT, MD) — Windows sürümü",
   "main": "main.js",
   "private": true,

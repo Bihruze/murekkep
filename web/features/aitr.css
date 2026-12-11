@@ -55,3 +55,11 @@
 .aitr-prog i { display: block; height: 100%; background: var(--ink); transition: width .3s ease-out; }
 .aitr-job:empty { display: none; }
 .aitr-job { font-variant-numeric: tabular-nums; }
+
+/* Özgün metinde: bu sayfanın çevirisi kayıtlı */
+#aitr-mark { position: absolute; top: 9px; right: 14px; z-index: 4; padding: 3px 9px; font-family: var(--ui); font-size: 12px; letter-spacing: .03em;
+  color: var(--mid); background: var(--paper); border: 1px solid var(--mid); cursor: pointer; }
+#aitr-mark:hover { color: var(--ink); border-color: var(--ink); }
+#aitr-mark.hidden { display: none; }
+#reader.bar #aitr-mark { display: none; }
+.aitr-share { font-weight: 600; }
