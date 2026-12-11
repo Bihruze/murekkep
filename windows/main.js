@@ -1,0 +1,391 @@
+// Mürekkep — Windows (Electron) ana süreci. main.swift'in karşılığı: pencere, ink:// dosya sunucusu,
+// JS köprüsü (komut kayıt sistemi), menü, test düzeneği (--snapshot). Sözleşme: WINDOWS.md
+'use strict';
+const { app, BrowserWindow, protocol, ipcMain, dialog, shell, screen, session } = require('electron');
+const fs = require('fs');
+const path = require('path');
+
+// ---------- Komut satırı ----------
+const argv = process.argv;
+function arg(name) {
+  const i = argv.indexOf(name);
+  return i >= 0 && i + 1 < argv.length ? argv[i + 1] : null;
+}
+const VALUE_FLAGS = new Set(['--open', '--snapshot', '--delay', '--width', '--js', '--flipdemo']);
+const BOOK_EXTS = new Set(['.epub', '.pdf', '.txt', '.text', '.md', '.markdown']);
+/** Komut satırındaki kitap dosyaları (Windows'ta "Birlikte aç" / dosya ilişkilendirme bu yoldan gelir). */
+function bookArgs(list) {
+  const out = [];
+  for (let i = 1; i < list.length; i++) {
+    const a = list[i];
+    if (VALUE_FLAGS.has(a)) { i++; continue; }
+    if (a.startsWith('-')) continue;
+    if (BOOK_EXTS.has(path.extname(a).toLowerCase()) && fs.existsSync(a)) out.push(path.resolve(a));
+  }
+  return out;
+}
+const testing = argv.includes('--snapshot');
+
+// ---------- Yollar ve durum ----------
+const { supportDir, booksDir, isValidId, jsonSafe, writeAtomic, Store } = require('./lib/store');
+const { buildMenu } = require('./lib/menu');
+
+// Chromium'un kendi verisi (önbellek, localStorage…) de destek klasörüne gitsin; testte MUREKKEP_HOME'a.
+app.setPath('userData', path.join(supportDir, 'electron'));
+
+// Geliştirmede ../web, paketlenmiş uygulamada resources/web (electron-builder extraResources).
+const webRoot = process.env.MUREKKEP_WEB
+  ? path.resolve(process.env.MUREKKEP_WEB)
+  : app.isPackaged ? path.join(process.resourcesPath, 'web') : path.join(__dirname, '..', 'web');
+
+protocol.registerSchemesAsPrivileged([{
+  scheme: 'ink',
+  privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
+}]);
+
+if (!testing && !app.requestSingleInstanceLock()) {
+  app.quit();
+  process.exit(0);
+}
+
+// ---------- Bağlam (ctx) ----------
+class ImportError extends Error {}
+
+const store = new Store();
+let win = null;
+const handlers = new Map();     // ad → async (args, ctx) => sonuç
+const fallbacks = new Map();    // yer tutucular: gerçek bir reg() aynı adı kaydederse onun yerini alır
+const toolsMenu = [];           // Araçlar menüsü (Swift: Ext.menu)
+const launchHooks = [];         // Swift: Ext.launch
+const quitHooks = [];
+
+const ctx = {
+  app,
+  get win() { return win; },
+  supportDir, booksDir, store, webRoot, testing,
+  isValidId, jsonSafe, writeAtomic, ImportError, arg,
+  log: (...a) => console.log(...a),
+
+  /** yerel → JS: App.native(obj). Nesne JSON'a uygun hale getirilir (NaN → null). */
+  toJS(obj) {
+    if (win && !win.isDestroyed()) win.webContents.send('native', jsonSafe(obj));
+  },
+
+  /** Başka modüllerin doldurduğu kancalar (WINDOWS.md → "Kancalar"). */
+  hooks: {
+    /** (dosyaYolu, ctx) → kitaplık kaydı. Hata: throw new ctx.ImportError('Türkçe ileti'). */
+    async importBook(file) {
+      throw new ImportError(`İçe aktarma henüz hazır değil: ${path.basename(file)}`);
+    },
+    /** (id, sayfa0, yükseklikPx) → PNG Buffer | null  (ink://app/pdf/<id>/<n>?h=) */
+    async pdfPage() { return null; },
+  },
+
+  /** Dosyaları kitaplığa ekler; son eklenen kaydı döndürür (Swift: importFiles). */
+  async importFiles(paths) { return (await ctx.importFilesCounted(paths)).last; },
+
+  /** Swift: importFilesCounted — son kayıt + başarılı içe aktarma sayısı. */
+  async importFilesCounted(paths) {
+    let last = null, count = 0;
+    for (const p of paths) {
+      try {
+        const b = await ctx.hooks.importBook(p, ctx);
+        if (b) { last = b; count++; }
+      } catch (e) {
+        if (e instanceof ImportError) ctx.toJS({ type: 'error', message: e.message });
+        else { console.error('importBook:', p, e); ctx.toJS({ type: 'error', message: `Açılamadı: ${path.basename(p)}` }); }
+      }
+    }
+    return { last, count };
+  },
+
+  /** Ekler ve sonuncuyu okuyucuda açar; birden çok dosyada "eklendi" bildirir (Swift: openFiles). */
+  async openFiles(paths) {
+    const { last: b, count: n } = await ctx.importFilesCounted(paths);
+    if (b) ctx.toJS(n > 1 ? { type: 'added', count: n } : { type: 'open', book: b });
+    if (win && !testing) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+  },
+
+  /** Kitap seçme penceresi (çoklu seçim, epub/pdf/txt/md); seçilenleri açar. */
+  async openDocument() {
+    const r = await dialog.showOpenDialog(win, {
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Kitaplar', extensions: ['epub', 'pdf', 'txt', 'md'] }],
+    });
+    if (!r.canceled && r.filePaths.length) await ctx.openFiles(r.filePaths);
+  },
+
+  /** 'state' komutu ilk geldiğinde sayfa hazır sayılır; o ana kadar gelen dosyalar burada bekler. */
+  ready: false,
+  pending: [],
+
+  addMenu(item) { toolsMenu.push({ title: String(item.title), cmd: String(item.cmd), key: item.key || '' }); },
+  onLaunch(fn) { launchHooks.push(fn); },
+  onQuit(fn) { quitHooks.push(fn); },
+};
+
+// ---------- Komut kayıt sistemi ----------
+function reg(name, fn) {
+  if (typeof name !== 'string' || typeof fn !== 'function') throw new TypeError('reg(ad, async (args, ctx) => sonuç)');
+  if (handlers.has(name)) {
+    console.error(`UYARI: '${name}' komutu ikinci kez kaydedilmek istendi (${reg.current}); ilk kayıt (${handlers.get(name).owner}) korunuyor.`);
+    return;
+  }
+  fn.owner = reg.current;
+  handlers.set(name, fn);
+}
+reg.fallback = (name, fn) => { fn.owner = reg.current; fallbacks.set(name, fn); };
+reg.current = '';
+
+function loadHandlers() {
+  const dir = path.join(__dirname, 'handlers');
+  const files = fs.readdirSync(dir).filter(f => f.endsWith('.js') && !f.startsWith('_')).sort((a, b) =>
+    a === 'core.js' ? -1 : b === 'core.js' ? 1 : a.localeCompare(b));
+  for (const f of files) {
+    reg.current = f;
+    try {
+      const mod = require(path.join(dir, f));
+      if (typeof mod !== 'function') { console.error(`UYARI: handlers/${f} bir işlev dışa aktarmıyor; atlandı.`); continue; }
+      mod(reg, ctx);
+    } catch (e) {
+      console.error(`HATA: handlers/${f} yüklenemedi:`, e);
+    }
+  }
+  reg.current = '';
+}
+
+ipcMain.handle('api', async (event, msg) => {
+  // Yalnızca ana çerçeveden (Swift: message.frameInfo.isMainFrame) ve {cmd: "..."} biçiminde.
+  if (!win || event.sender !== win.webContents || !event.senderFrame || event.senderFrame.parent) return { err: 'bad message' };
+  if (!msg || typeof msg !== 'object' || typeof msg.cmd !== 'string') return { err: 'bad message' };
+  const fn = handlers.get(msg.cmd) || fallbacks.get(msg.cmd);
+  if (!fn) return { err: 'unknown command' };   // Swift: replyHandler(nil, "unknown command")
+  try {
+    const v = await fn(msg, ctx);
+    return { ok: v === undefined ? null : jsonSafe(v) };
+  } catch (e) {
+    const m = typeof e === 'string' ? e : (e && e.message) || String(e);
+    if (!(e instanceof ImportError) && typeof e !== 'string') console.error(`api('${msg.cmd}') hatası:`, e);
+    return { err: m };
+  }
+});
+
+ipcMain.on('drop', (event, paths) => {
+  if (!win || event.sender !== win.webContents || !Array.isArray(paths)) return;
+  const files = paths.filter(p => typeof p === 'string' && p);
+  if (files.length) ctx.openFiles(files);
+});
+
+// ---------- ink:// dosya sunucusu (Swift: InkScheme) ----------
+const MIMES = {
+  xhtml: 'application/xhtml+xml', xht: 'application/xhtml+xml',
+  html: 'text/html', htm: 'text/html',
+  css: 'text/css', js: 'text/javascript', json: 'application/json',
+  svg: 'image/svg+xml', ncx: 'application/xml', opf: 'application/xml', xml: 'application/xml',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
+  ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2',
+};
+// Swift'te UTType'ın bulduğu yaygın diğer türler.
+const MIMES_MORE = {
+  txt: 'text/plain', text: 'text/plain', md: 'text/markdown', mjs: 'text/javascript', smil: 'application/smil+xml',
+  bmp: 'image/bmp', ico: 'image/x-icon', tif: 'image/tiff', tiff: 'image/tiff', avif: 'image/avif',
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', mp4: 'video/mp4', webm: 'video/webm',
+  pdf: 'application/pdf', eot: 'application/vnd.ms-fontobject',
+};
+const BOOK_CSP = "default-src ink: data: blob: 'unsafe-inline'; script-src 'none'; object-src 'none'";
+
+function respond(status, data, mime, book = false) {
+  const body = data || Buffer.alloc(0);
+  const headers = { 'Content-Type': mime, 'Content-Length': String(body.length), 'Cache-Control': 'no-store' };
+  if (book) headers['Content-Security-Policy'] = BOOK_CSP;   // kitap içeriği: betik ve dış ağ kapalı
+  return new Response(status === 200 ? body : (body.length ? body : null), { status, headers });
+}
+
+const realRoot = p => { try { return fs.realpathSync(p); } catch { return null; } };
+
+async function handleInk(req) {
+  let url, comps;
+  try {
+    url = new URL(req.url);
+    comps = decodeURIComponent(url.pathname).split('/').filter(Boolean);
+  } catch { return respond(400, null, 'text/plain'); }
+  if (comps.some(c => c.includes('\0'))) return respond(404, null, 'text/plain');
+
+  if (comps[0] === 'pdf' && comps.length === 3 && isValidId(comps[1]) && /^[+-]?\d+$/.test(comps[2])) {
+    const hs = url.searchParams.get('h');
+    let h = hs != null && hs.trim() !== '' ? Number(hs) : NaN;
+    if (Number.isNaN(h)) h = 1400;
+    h = Math.max(100, Math.min(h, 4400));
+    let data = null;
+    try { data = await ctx.hooks.pdfPage(comps[1], parseInt(comps[2], 10), h); } catch (e) { console.error('pdfPage:', e); }
+    return data ? respond(200, Buffer.from(data), 'image/png') : respond(404, null, 'image/png');
+  }
+
+  let root, file, isBook = false;
+  if (comps[0] === 'book' && comps.length >= 3 && isValidId(comps[1])) {
+    root = path.join(booksDir, comps[1], 'content');
+    file = path.join(root, ...comps.slice(2));
+    isBook = true;
+  } else {
+    root = webRoot;
+    file = path.join(root, ...(comps.length ? comps : ['index.html']));
+  }
+  // Sembolik bağları çöz: EPUB içindeki bir bağ (ör. "x -> /etc/hosts") ya da ../ kökün dışına çıkamasın.
+  const r = realRoot(root);
+  const f = realRoot(file);
+  if (!r || !f || !f.startsWith(r + path.sep)) return respond(404, null, 'text/plain');
+  let data;
+  try { data = await fs.promises.readFile(f); } catch { return respond(404, null, 'text/plain'); }
+  const ext = path.extname(f).slice(1).toLowerCase();
+  let mime = MIMES[ext] || MIMES_MORE[ext] || 'application/octet-stream';
+  if (!isBook && mime.startsWith('text/')) mime += '; charset=utf-8';
+  // EPUB'larda .html uzantılı ama XHTML olan bölümler (Gutenberg EPUB2): text/html sunulursa
+  // `<a id="x"/>` kapanmamış bağlantı sayılır. İçerik XHTML ve iyi biçimliyse XHTML olarak sun (Swift: looksXHTML).
+  if (isBook && (ext === 'html' || ext === 'htm') && looksXHTML(data)) mime = 'application/xhtml+xml';
+  return respond(200, data, mime, isBook);
+}
+
+const PREDEFINED_ENTITIES = new Set(['amp', 'lt', 'gt', 'quot', 'apos']);
+function looksXHTML(data) {
+  const head = new TextDecoder('utf-8', { ignoreBOM: true }).decode(data.subarray(0, 1024));
+  if (!(head.startsWith('<?xml') || head.includes('xmlns="http://www.w3.org/1999/xhtml"'))) return false;
+  // NSXMLParser'ın iyi biçimlilik denetimi: iyi biçimli değilse XML ayrıştırıcısı sayfayı göstermez → HTML kalsın.
+  let s;
+  try { s = new TextDecoder('utf-8', { fatal: true }).decode(data); } catch { return false; }
+  // Tanımsız adlı varlık (&nbsp; gibi) yalnızca dış DTD (PUBLIC/SYSTEM) bildirilmişse hoş görülür (libxml2 gibi).
+  const doctype = /<!DOCTYPE[^>[]*?\b(PUBLIC|SYSTEM)\b/i.test(s);
+  if (!doctype) {
+    for (const m of s.matchAll(/&([A-Za-z_][\w.-]*);/g)) {
+      if (!PREDEFINED_ENTITIES.has(m[1]) && !s.includes(`<!ENTITY ${m[1]} `)) return false;
+    }
+  }
+  try { return require('fast-xml-parser').XMLValidator.validate(s) === true; } catch { return false; }
+}
+
+// ---------- Pencere ----------
+const boundsFile = path.join(supportDir, 'window.json');   // Swift: setFrameAutosaveName
+
+function createWindow() {
+  const wa = screen.getPrimaryDisplay().workArea;
+  const h = Math.min(980, wa.height - 40), w = Math.min(760, wa.width - 40);
+  let bounds = { x: Math.round(wa.x + (wa.width - w) / 2), y: Math.round(wa.y + (wa.height - h) / 2), width: w, height: h };
+  if (!testing) {
+    try {
+      const b = JSON.parse(fs.readFileSync(boundsFile, 'utf8'));
+      const d = screen.getDisplayMatching(b).workArea;
+      if (b.width >= 420 && b.height >= 480 && b.x < d.x + d.width - 50 && b.y < d.y + d.height - 50 && b.x + b.width > d.x + 50 && b.y >= d.y - 10) bounds = b;
+    } catch {}
+  }
+  const tw = Number(arg('--width'));
+  if (arg('--width') && tw > 0) bounds = { x: wa.x + 20, y: wa.y + 20, width: Math.round(tw), height: h };
+
+  win = new BrowserWindow({
+    ...bounds,
+    minWidth: 420, minHeight: 480,
+    title: 'Mürekkep',
+    backgroundColor: '#e4e2da',
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      spellcheck: false,
+      backgroundThrottling: !testing,   // test penceresi görünmez; zamanlayıcılar yavaşlamasın
+    },
+  });
+  const wc = win.webContents;
+  win.on('page-title-updated', e => e.preventDefault());   // başlığı yalnızca 'title' komutu belirler
+  // Swift: allowsMagnification = false (çerçeve hazır olmadan çağrılırsa söz reddedilir; her yüklemede yinele).
+  wc.on('did-finish-load', () => { wc.setVisualZoomLevelLimits(1, 1).catch(() => {}); });
+
+  // Uygulama dışına çıkan gezinmeleri engelle; ana çerçevedeki web bağlantılarını tarayıcıda aç.
+  // (Kitap içindeki bağlantıları web/app.js zaten yakalayıp 'external' ile açıyor.)
+  wc.on('will-frame-navigate', e => {
+    const s = (e.url.split(':')[0] || '').toLowerCase();
+    if (s === 'ink' || s === 'about') return;
+    e.preventDefault();
+    if (e.isMainFrame && ['http', 'https', 'mailto'].includes(s)) shell.openExternal(e.url);
+  });
+  wc.setWindowOpenHandler(({ url }) => {
+    const s = (url.split(':')[0] || '').toLowerCase();
+    if (['http', 'https', 'mailto'].includes(s)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  wc.on('will-attach-webview', e => e.preventDefault());
+
+  if (!testing) {
+    win.once('ready-to-show', () => win.show());
+    win.on('close', () => {
+      try { if (!win.isMaximized() && !win.isFullScreen() && !win.isMinimized()) writeAtomic(boundsFile, JSON.stringify(win.getBounds())); } catch {}
+    });
+  }
+  win.on('closed', () => { win = null; });
+  wc.loadURL('ink://app/index.html').catch(e => console.error('loadURL:', e));
+}
+
+// ---------- Test düzeneği (Swift: runSnapshot) ----------
+function out(line) { return new Promise(r => process.stdout.write(line + '\n', () => r())); }
+
+function runSnapshot(file, delay, js) {
+  const wc = win.webContents;
+  const watchdog = setTimeout(async () => { await out('SNAPSHOT: zaman aşımı'); app.exit(1); }, (delay + 30) * 1000);
+  let started = false;
+  wc.on('did-finish-load', () => {
+    if (started) return;
+    started = true;
+    setTimeout(async () => {
+      if (js) {
+        try { await wc.executeJavaScript(js, true); } catch (e) { await out('JSERR: ' + ((e && e.message) || e)); }
+        await new Promise(r => setTimeout(r, 1200));
+      }
+      let dbg;
+      try { dbg = await wc.executeJavaScript('App.debug()'); } catch (e) { dbg = (e && e.message) || String(e); }
+      await out('DEBUG: ' + (typeof dbg === 'string' ? dbg : JSON.stringify(dbg)));
+      try {
+        const img = await wc.capturePage();
+        fs.writeFileSync(file, img.toPNG());
+      } catch (e) { await out('SNAPSHOT: yazılamadı: ' + ((e && e.message) || e)); }
+      clearTimeout(watchdog);
+      await out('');
+      app.quit();
+    }, delay * 1000);
+  });
+}
+
+// ---------- Uygulama yaşam döngüsü ----------
+const first = arg('--open');
+if (first) ctx.pending.push(path.resolve(first));
+ctx.pending.push(...bookArgs(argv));
+
+function openOrQueue(paths) {
+  if (!paths.length) return;
+  if (ctx.ready && win) ctx.openFiles(paths); else ctx.pending.push(...paths);
+}
+app.on('open-file', (e, p) => { e.preventDefault(); openOrQueue([p]); });   // macOS
+app.on('second-instance', (_e, list) => {
+  openOrQueue(bookArgs(list));
+  if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+});
+
+if (testing && process.platform === 'darwin') app.setActivationPolicy('accessory');   // testte odağı çalma
+
+app.whenReady().then(() => {
+  protocol.handle('ink', handleInk);
+  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) =>
+    cb(['clipboard-sanitized-write', 'fullscreen'].includes(perm)));
+
+  loadHandlers();
+  buildMenu(ctx, toolsMenu);
+  createWindow();
+  for (const fn of launchHooks) { try { fn(ctx); } catch (e) { console.error('onLaunch:', e); } }
+
+  const snap = arg('--snapshot');
+  if (snap) {
+    const d = Number(arg('--delay'));
+    runSnapshot(path.resolve(snap), arg('--delay') && Number.isFinite(d) ? d : 3, arg('--js'));
+  }
+});
+
+app.on('window-all-closed', () => app.quit());   // Swift: applicationShouldTerminateAfterLastWindowClosed
+app.on('will-quit', () => { for (const fn of quitHooks) { try { fn(ctx); } catch (e) { console.error('onQuit:', e); } } });

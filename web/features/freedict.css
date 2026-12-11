@@ -1,0 +1,4 @@
+#fd-prefs .fd-list { margin: -6px 0 10px; padding-left: 18px; font-size: 13px; line-height: 1.55; }
+#fd-prefs .fd-list b { font-weight: 600; }
+#fd-prefs .fd-pairs { color: var(--mid); }
+#fd-prefs .fd-note { margin: -8px 0 16px; font-size: 12.5px; line-height: 1.55; color: var(--mid); }

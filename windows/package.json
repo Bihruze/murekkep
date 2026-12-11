@@ -1,0 +1,133 @@
+{
+  "name": "murekkep",
+  "productName": "Mürekkep",
+  "version": "1.0.0",
+  "description": "E-ink görünümlü kitap okuyucu (EPUB, PDF, TXT, MD) — Windows sürümü",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --x64 && electron-builder --win --arm64",
+    "dist:x64": "electron-builder --win --x64",
+    "dist:arm64": "electron-builder --win --arm64",
+    "dist:dir": "electron-builder --win --x64 --dir",
+    "dist:zip": "electron-builder --win zip --x64 && electron-builder --win zip --arm64"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "local.murekkep",
+    "productName": "Mürekkep",
+    "executableName": "Murekkep",
+    "copyright": "Mürekkep",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**/*",
+      "handlers/**/*",
+      "package.json",
+      "!**/*.map",
+      "!**/*.d.ts",
+      "!**/node_modules/@napi-rs/**",
+      "!**/node_modules/pdfjs-dist/{legacy,types,web,image_decoders}/**",
+      "!**/node_modules/pdfjs-dist/build/*.min.mjs"
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "**/*.node",
+      "**/*.dll",
+      "**/*.exe"
+    ],
+    "extraResources": [
+      {
+        "from": "../web",
+        "to": "web",
+        "filter": [
+          "**/*",
+          "!**/.DS_Store"
+        ]
+      },
+      {
+        "from": "resources",
+        "to": ".",
+        "filter": [
+          "**/*",
+          "!**/.DS_Store"
+        ]
+      }
+    ],
+    "fileAssociations": [
+      {
+        "ext": "epub",
+        "name": "Murekkep.EPUB",
+        "description": "EPUB kitabı",
+        "role": "Viewer"
+      },
+      {
+        "ext": "pdf",
+        "name": "Murekkep.PDF",
+        "description": "PDF belgesi",
+        "role": "Viewer"
+      },
+      {
+        "ext": "txt",
+        "name": "Murekkep.TXT",
+        "description": "Düz metin",
+        "role": "Viewer"
+      },
+      {
+        "ext": "md",
+        "name": "Murekkep.MD",
+        "description": "Markdown belgesi",
+        "role": "Viewer"
+      }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis",
+        "portable",
+        "zip"
+      ],
+      "signAndEditExecutable": true,
+      "artifactName": "Murekkep-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Mürekkep",
+      "uninstallDisplayName": "Mürekkep",
+      "installerLanguages": [
+        "tr_TR"
+      ],
+      "language": "1055",
+      "multiLanguageInstaller": false,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Murekkep-Setup-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Murekkep-${version}-${arch}-portable.${ext}"
+    },
+    "electronLanguages": [
+      "tr",
+      "en-US"
+    ]
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.12.1",
+    "pdfjs-dist": "^6.5.438",
+    "yauzl": "^3.4.0"
+  }
+}

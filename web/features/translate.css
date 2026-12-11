@@ -1,0 +1,37 @@
+#tr-bar {
+  position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); z-index: 11;
+  width: max-content; max-width: min(760px, calc(100% - 48px)); padding: 9px 16px 10px;
+  background: var(--paper); color: var(--ink); border: 2px solid var(--ink); font-family: var(--ui); font-size: 15.5px; line-height: 1.4;
+}
+#tr-bar.hidden { display: none; }
+#tr-bar, #tr-bar * { -webkit-user-select: text; user-select: text; }
+#tr-bar .tr-arrow { margin: 0 9px; color: var(--mid); }
+#tr-bar .tr-note { margin-top: 4px; font-size: 12.5px; font-style: italic; color: var(--mid); }
+#tr-bar .tr-ctx { margin-bottom: 5px; padding-bottom: 5px; border-bottom: 1px solid var(--mid); font-weight: 600; }
+#tr-bar .tr-ctx-l { font-weight: 400; font-size: 12.5px; letter-spacing: .04em; color: var(--mid); }
+#tr-bar .tr-ctx-w { font-weight: 400; font-style: italic; color: var(--mid); }
+#tr-bar .tr-def { margin-top: 3px; font-size: 13px; color: var(--ink); }
+#tr-bar .tr-src { margin-top: 4px; font-size: 11.5px; letter-spacing: .03em; color: var(--mid); }
+#tr-bar .tr-link { margin-left: 4px; padding: 1px 8px; font-size: 12px; font-style: normal; border: 1px solid var(--mid); background: transparent; color: var(--ink); }
+
+/* Cümle seçimi: çeviri simgesi + balon */
+#tr-sel-btn {
+  position: fixed; z-index: 26; width: 38px; height: 38px; padding: 0; border-radius: 50%;
+  border: 1.5px solid var(--ink); background: var(--paper); color: var(--ink);
+  font-family: var(--ui); font-size: 13.5px; font-weight: 600; letter-spacing: -.02em; line-height: 1; cursor: pointer;
+}
+#tr-sel-btn:active { background: var(--ink); color: var(--paper); }
+#tr-sel-btn.hidden, #tr-sel-pop.hidden { display: none; }
+#tr-sel-pop {
+  position: fixed; z-index: 31; width: min(480px, calc(100vw - 24px)); max-height: min(52vh, 460px);
+  display: flex; flex-direction: column; background: var(--paper); color: var(--ink);
+  border: 2px solid var(--ink); box-shadow: 3px 3px 0 var(--mid); font-family: var(--ui);
+}
+#tr-sel-pop .tr-sel-src { flex: none; padding: 9px 14px 8px; font-size: 12.5px; font-style: italic; color: var(--mid); border-bottom: 1px solid var(--mid); max-height: 4.4em; overflow: hidden; }
+#tr-sel-pop .tr-sel-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 14px 10px; }
+#tr-sel-pop .tr-sel-out { margin: 8px 0 0; font-size: 16.5px; line-height: 1.5; }
+#tr-sel-pop .tr-sel-via, #tr-sel-pop .tr-sel-note { margin: 8px 0 0; font-size: 12.5px; font-style: italic; color: var(--mid); }
+#tr-sel-pop .tr-sel-foot { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 7px 8px; border-top: 1.5px solid var(--ink); }
+#tr-sel-pop button { font-size: 13px; padding: 4px 12px; }
+#tr-sel-pop, #tr-sel-pop * { -webkit-user-select: text; user-select: text; }
+#tr-sel-pop button { -webkit-user-select: none; user-select: none; }

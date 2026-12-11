@@ -1,0 +1,42 @@
+/* Sözlük ve çeviri */
+#dict-btn {
+  position: absolute; left: calc(50% + 56px); bottom: 44px; z-index: 12;
+  background: var(--paper); color: var(--ink); border: 1.5px solid var(--ink); padding: 7px 16px;
+}
+#dict-btn:active { background: var(--ink); color: var(--paper); }
+
+#dict-pop {
+  position: fixed; left: 12px; top: 12px; z-index: 30;
+  width: min(360px, calc(100vw - 24px)); max-height: min(48vh, 420px);
+  display: flex; flex-direction: column;
+  background: var(--paper); color: var(--ink);
+  border: 1.5px solid var(--ink); box-shadow: 3px 3px 0 var(--mid);
+  font-family: var(--ui); font-size: 14px; line-height: 1.45;
+  outline: none; cursor: auto;
+}
+#dict-pop .dict-head {
+  display: flex; align-items: flex-start; gap: 8px; flex: none;
+  padding: 9px 8px 8px 14px; border-bottom: 1.5px solid var(--ink);
+}
+#dict-pop .dict-word {
+  flex: 1; min-width: 0; font-size: 17px; font-weight: bold; line-height: 1.3;
+  max-height: 3.9em; overflow: hidden; overflow-wrap: anywhere;
+}
+#dict-pop .dict-x { flex: none; border: 0; padding: 0 7px; font-size: 19px; line-height: 1.15; background: transparent; color: var(--ink); }
+#dict-pop .dict-x:active { background: var(--ink); color: var(--paper); }
+#dict-pop .dict-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 2px 14px 10px; }
+#dict-pop .dict-head, #dict-pop .dict-body, #dict-pop .dict-body * { -webkit-user-select: text; user-select: text; cursor: text; }
+#dict-pop .dict-x { -webkit-user-select: none; user-select: none; cursor: default; }
+#dict-pop section + section { border-top: 1px solid var(--mid); margin-top: 10px; }
+#dict-pop .dict-label {
+  margin-top: 9px; font-size: 10.5px; letter-spacing: .13em; text-transform: uppercase; color: var(--mid);
+}
+#dict-pop .dict-src { text-transform: none; letter-spacing: .03em; font-size: 12px; }   /* sözlük adları her dilde olabilir */
+#dict-pop p { margin: 5px 0 0; overflow-wrap: anywhere; }
+#dict-pop .dict-note { margin-top: 8px; font-style: italic; color: var(--mid); }
+#dict-pop .dict-tr { font-size: 15px; }
+#dict-pop .dict-foot { flex: none; display: flex; justify-content: flex-end; padding: 7px 8px; border-top: 1.5px solid var(--ink); }
+#dict-pop .dict-foot button { font-size: 13px; padding: 3px 12px; }
+#dict-pop ::selection { background: var(--ink); color: var(--paper); }
+#dict-pop .dict-link { margin-top: 2px; font-size: 12.5px; padding: 3px 10px; border: 1px solid var(--ink); background: transparent; color: var(--ink); cursor: pointer; }
+#dict-pop .dict-def i { color: var(--mid); }

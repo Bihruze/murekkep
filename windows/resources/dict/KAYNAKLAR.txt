@@ -1,0 +1,25 @@
+Mürekkep (Windows) — internetsiz sözlük verisi
+================================================
+
+Bu klasördeki dosyalar windows/tools/build-dict.py ile aşağıdaki açık kaynaklardan
+üretilmiştir (biçim değişikliği: sıkıştırılmış JSON, ters dizin, kısaltma).
+Her dosya kendi kaynağının lisansıyla dağıtılır.
+
+1) freedict-eng-tur.json.gz — "FreeDict İngilizce–Türkçe"
+   Kaynak : FreeDict eng-tur 0.3 (https://freedict.org/), verisi gtksozluk2
+            (Mehmet Ali Vardar, http://www.linuxprogramlama.com/) programından.
+            https://download.freedict.org/dictionaries/eng-tur/0.3/freedict-eng-tur-0.3.src.tar.xz
+   Lisans : GNU General Public License sürüm 2 ya da (seçiminize göre) sonraki bir sürüm.
+            Metin: COPYING-GPL-2.0.txt. Copyright (C) 1999-2017 FreeDict ve katkıda bulunanlar.
+   "tr" bölümü, aynı verinin Türkçe → İngilizce ters dizinidir.
+
+2) vikisozluk.json.gz — "Türkçe Sözlük (Vikisözlük)", "Vikisözlük İngilizce–Türkçe",
+   "Vikisözlük Türkçe–İngilizce"
+   Kaynaklar:
+     - Türkçe Vikisözlük (https://tr.wiktionary.org/) maddeleri, wiktextract / kaikki.org çıkarımı:
+       https://kaikki.org/trwiktionary/Türkçe/   (trdef: tanımlar, forms: çekimli biçim → kök)
+     - WikDict (https://www.wikdict.com/), Vikisözlük çeviri tabloları (DBnary aracılığıyla):
+       https://download.wikdict.com/dictionaries/sqlite/2/en-tr.sqlite3 ve tr-en.sqlite3   (entr, tren)
+   Lisans : Creative Commons Attribution-ShareAlike (CC BY-SA 3.0 / 4.0),
+            https://creativecommons.org/licenses/by-sa/4.0/ — Vikisözlük katkıcılarına aittir.
+            Bu dosyadaki uyarlama da aynı lisansla dağıtılır.

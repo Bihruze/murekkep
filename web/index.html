@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Mürekkep</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="features/dict.css">
+<link rel="stylesheet" href="features/notes.css">
+<link rel="stylesheet" href="features/focus.css">
+<link rel="stylesheet" href="features/shelves.css">
+<link rel="stylesheet" href="features/stats.css">
+<link rel="stylesheet" href="features/watch.css">
+<link rel="stylesheet" href="features/themes.css">
+<link rel="stylesheet" href="features/follow.css">
+<link rel="stylesheet" href="features/vocab.css">
+<link rel="stylesheet" href="features/translate.css">
+<link rel="stylesheet" href="features/aitr.css">
+<link rel="stylesheet" href="features/freedict.css">
+<style>#empty { cursor: pointer; } #empty:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); border-style: solid; }</style>
+</head>
+<body>
+<div id="library" class="view">
+  <div id="lib-head">
+    <h1>Mürekkep<small id="lib-count">Kitaplık</small></h1>
+    <div class="head-btns"><button id="btn-dark-lib" title="Koyu / açık (⌘D)">☾ Koyu</button><button id="btn-open">Kitap Ekle…</button></div>
+  </div>
+  <div id="hero" class="hidden"></div>
+  <div id="empty" hidden onclick="App.api('pick')" title="Kitap eklemek için tıkla">
+    <p class="orn">❦</p>
+    <p><b>Rafın henüz boş.</b></p>
+    <p>Kitap eklemek için <u>buraya tıkla</u><br>ya da bir EPUB, PDF, TXT, MD dosyasını bu pencereye sürükle.</p>
+  </div>
+  <div id="lib-tools"></div>
+  <div id="shelf-title" class="hidden">Kitap rafı</div>
+  <div id="grid"></div>
+  <div id="lib-extra"></div>
+</div>
+
+<div id="reader" class="view hidden">
+  <div id="stage">
+    <iframe id="frame" title="Kitap"></iframe>
+    <div id="pdf" class="hidden"></div>
+    <div id="msg" class="hidden"></div>
+  </div>
+  <div id="spine"></div>
+  <div id="grain"></div>
+  <div id="flash"></div>
+  <header id="bar">
+    <button id="btn-lib" class="txt" title="Kitap rafına dön (⌘L)"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l-6 6 6 6"/></svg><span>Kitaplık</span></button>
+    <div id="bar-title"></div>
+    <div class="tools">
+      <button id="btn-search" title="Kitapta ara (⌘F)"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8.8" cy="8.8" r="5.2"/><path d="M12.8 12.8L17 17"/></svg></button>
+      <button id="btn-toc" title="İçindekiler, yer imleri, altı çizilenler (⌘T)"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h12M4 10h12M4 15h8"/></svg></button>
+      <button id="btn-mark" title="Bu sayfaya ayraç koy / kaldır (⌘B)"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8v14l-4-3.4L6 17z"/></svg></button>
+      <button id="btn-speak" title="Sesli oku / durdur (⌘R)"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8v4h3l4 3.5v-11L6 8zM13 7.6a3.4 3.4 0 0 1 0 4.8M15 5.2a6.8 6.8 0 0 1 0 9.6"/></svg></button>
+      <i class="sep"></i>
+      <button id="btn-two" title="Çift sayfa: açık kitap görünümü (⌘2)"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5.2C8 3.9 5.5 3.9 3 5.2v10c2.5-1.3 5-1.3 7 0 2-1.3 4.5-1.3 7 0v-10c-2.5-1.3-5-1.3-7 0zM10 5.2v10"/></svg></button>
+      <button id="btn-dark" title="Koyu / açık (⌘D)"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 12.2A6.6 6.6 0 0 1 7.8 4a6.6 6.6 0 1 0 8.2 8.2z"/></svg></button>
+      <button id="btn-prefs" class="aa" title="Okuma ayarları (⌘,)">Aa</button>
+    </div>
+  </header>
+  <aside id="toc" class="panel"></aside>
+  <aside id="search" class="panel"></aside>
+  <div id="ribbon" title="Ayraç koy / kaldır (⌘B)"></div>
+  <aside id="prefs" class="panel"></aside>
+  <div id="st-top"></div>
+  <footer id="status">
+    <span id="st-left"></span>
+    <button id="st-back" class="hidden">↩ Geri dön</button>
+    <span id="st-right"></span>
+  </footer>
+  <div id="progress"></div>
+</div>
+
+<button id="hl-btn" class="hidden">Altını çiz</button>
+<div id="toast" class="hidden"></div>
+<script src="app.js"></script>
+<script src="features/dict.js"></script>
+<script src="features/notes.js"></script>
+<script src="features/focus.js"></script>
+<script src="features/shelves.js"></script>
+<script src="features/stats.js"></script>
+<script src="features/watch.js"></script>
+<script src="features/themes.js"></script>
+<script src="features/follow.js"></script>
+<script src="features/vocab.js"></script>
+<script src="features/translate.js"></script>
+<script src="features/aitr.js"></script>
+<script src="features/freedict.js"></script>
+<script src="features/legible.js"></script>
+</body>
+</html>

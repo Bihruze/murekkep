@@ -1,0 +1,11 @@
+#follow { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+#follow.hidden { display: none; }
+.follow-dim { position: absolute; background: var(--paper); opacity: .62; }
+#follow.rule .follow-dim { display: none; }
+#follow-line { position: absolute; height: 0; border-top: 1.5px solid var(--ink); display: none; }
+#follow.rule #follow-line { display: block; }
+#follow-rest, #follow-trail { display: none; }
+#follow.finger #follow-rest { display: block; opacity: .5; }
+#follow.finger .follow-dim { opacity: .5; }
+#follow-trail { position: absolute; height: 0; border-top: 2px solid var(--ink); }
+#follow.finger #follow-trail { display: block; }

@@ -1,0 +1,79 @@
+/* shelves: raf sekmeleri, sıralama, arama ve kart menüsü */
+
+.sh-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 10px 18px; padding: 20px 0 0; font-size: 13px;
+}
+.sh-tabs { display: flex; flex-wrap: wrap; row-gap: 6px; }
+.sh-tab { padding: 5px 11px; margin-right: -1.5px; font-size: 13px; }
+.sh-tab:last-child { margin-right: 0; }
+.sh-n { margin-left: 6px; font-size: 11.5px; font-variant-numeric: tabular-nums; opacity: .62; }
+
+.sh-right { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; flex: 1 1 300px; justify-content: flex-end; min-width: 0; }
+.sh-sort { display: flex; align-items: center; gap: 8px; flex: none; }
+.sh-lbl { font-size: 11.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--mid); }
+.sh-sel { position: relative; display: block; }
+.sh-sel::after {
+  content: "▾"; position: absolute; right: 9px; top: 50%; transform: translateY(-50%);
+  font-size: 11px; pointer-events: none; color: var(--ink);
+}
+.sh-sel select {
+  -webkit-appearance: none; appearance: none; display: block; margin: 0;
+  font: inherit; font-size: 13px; color: var(--ink); background: var(--paper);
+  border: 1.5px solid var(--ink); border-radius: 0; padding: 5px 26px 5px 10px; outline: none;
+}
+.sh-search {
+  -webkit-appearance: none; appearance: none; flex: 1 1 150px; min-width: 0; max-width: 250px; margin: 0;
+  font: inherit; font-size: 13px; color: var(--ink); background: var(--paper);
+  border: 1.5px solid var(--ink); border-radius: 0; padding: 5px 10px; outline: none;
+  -webkit-user-select: text; user-select: text; cursor: text;
+}
+.sh-search::placeholder { color: var(--mid); font-style: italic; opacity: 1; }
+.sh-search:focus, .sh-sel select:focus { box-shadow: inset 0 0 0 1px var(--ink); }
+
+/* Süzgeç rafı boş bıraktığında: boş raf tahtasının üstünde tek satır */
+.sh-empty {
+  grid-column: 1 / -1; height: 226px; display: flex; align-items: center; justify-content: center;
+  padding: 0 12px; text-align: center; font-style: italic; color: var(--mid);
+}
+
+/* Kart: "⋯" düğmesi (× düğmesinin solunda), menü ve "bitti" işareti */
+.sh-more { position: absolute; top: 8px; right: 37px; z-index: 2; display: none; padding: 0 6px; font-size: 13px; }
+.book:hover .sh-more, .book.sh-open .sh-more { display: block; }
+.book.sh-open .del { display: block; }
+.book.sh-open .sh-more { background: var(--ink); color: var(--paper); }
+.del[data-arm] ~ .sh-more { display: none; }   /* "Kaldır?" genişleyince üstüne binmesin */
+
+.sh-menu {
+  position: absolute; top: 31px; right: 8px; z-index: 3; min-width: 128px;
+  background: var(--paper); border: 1.5px solid var(--ink); font-size: 13px; text-align: left; cursor: default;
+}
+.sh-item { display: flex; align-items: baseline; padding: 5px 12px 5px 0; white-space: nowrap; cursor: pointer; }
+.sh-item:last-child { border-top: 1px dotted var(--mid); }
+.sh-item:hover { background: var(--ink); color: var(--paper); }
+.sh-item.cur { font-weight: 700; }
+.sh-dot { flex: none; width: 20px; text-align: center; }
+.sh-item small { margin-left: 8px; font-size: 11px; font-style: italic; font-weight: 400; opacity: .65; }
+
+.stand { position: relative; }
+.sh-badge {
+  position: absolute; bottom: 174px; left: calc(50% + 43.5px); z-index: 1;
+  width: 22px; height: 22px; line-height: 19px; text-align: center; font-size: 12px; font-weight: 700;
+  background: var(--paper); color: var(--ink); border: 1.5px solid var(--ink);
+  pointer-events: none; transition: transform .14s ease-out;
+}
+.book:hover .sh-badge { transform: translateY(-9px); }
+
+/* Sürükle-bırak */
+#grid { position: relative; }
+.book { touch-action: none; -webkit-user-select: none; user-select: none; }
+#grid.sh-dragging .book:hover .cover { transform: none; }
+#grid.sh-dragging .del, #grid.sh-dragging .sh-more { display: none !important; }
+.book.sh-lift { z-index: 20; pointer-events: none; cursor: grabbing; }
+.book.sh-lift .cap { visibility: hidden; }   /* yalnızca kapak taşınır; yazılar alttaki kartlarla üst üste binmesin */
+.book.sh-lift .cover { transform: scale(1.06) !important; transform-origin: 50% 100%;
+  box-shadow: 0 14px 28px color-mix(in srgb, #000 34%, transparent), 0 3px 8px color-mix(in srgb, #000 22%, transparent); }
+body.dark .book.sh-lift .cover { box-shadow: 0 14px 30px rgba(0, 0, 0, .7), 0 0 0 1.5px var(--mid); }
+body.sh-grabbing, body.sh-grabbing * { cursor: grabbing !important; }
+.sh-slot { position: absolute; z-index: 1; width: 2px; background: var(--ink); pointer-events: none; display: none; }
+.sh-tab.sh-drop { background: var(--ink); color: var(--paper); outline: 2px solid var(--ink); outline-offset: 2px; }

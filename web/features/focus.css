@@ -1,0 +1,3 @@
+/* Odak modu: üst çubuk düğmesi PDF'te kullanılamaz görünür. Karartma CSS'i iframe'e 'layoutcss' ile yazılır (focus.js). */
+#bar button#btn-focus.na { opacity: .35; }
+#bar button#btn-focus.na:hover, #bar button#btn-focus.na:active { background: none; color: inherit; }

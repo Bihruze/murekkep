@@ -1,0 +1,31 @@
+/* Notlar: panel + sayfadaki not penceresi */
+.notes-actions { display: flex; gap: 6px; margin-bottom: 14px; }
+.notes-actions button { flex: 1; padding: 5px 8px; font-size: 13px; }
+.notes-empty { margin: 4px 0 18px; font-size: 13px; line-height: 1.65; color: var(--mid); }
+.notes-empty b { color: var(--ink); font-weight: 400; }
+.notes-ch { margin: 18px 0 4px; font-size: 11px; font-weight: 400; letter-spacing: .1em; text-transform: uppercase; color: var(--mid); }
+.panel h2.notes-sec { margin-top: 28px; }
+
+.note-item { padding: 9px 0 11px; border-bottom: 1px dotted var(--mid); }
+.note-quote { padding: 2px 6px 2px 9px; border-left: 2px solid var(--ink); font-size: 13px; line-height: 1.45; cursor: pointer; }
+.note-item .note-quote:hover { background: var(--ink); color: var(--paper); }
+.note-item .note-ta { margin-top: 7px; }
+
+.note-ta {
+  display: block; width: 100%; box-sizing: border-box; min-height: 34px; resize: none; overflow: hidden;
+  font: inherit; font-family: var(--ui); font-size: 13px; line-height: 1.45; color: var(--ink); background: var(--paper);
+  border: 1px solid var(--mid); border-radius: 0; padding: 6px 8px; outline: none;
+  -webkit-user-select: text; user-select: text; cursor: text;
+}
+.note-ta:focus { border-color: var(--ink); box-shadow: inset 0 0 0 .5px var(--ink); }
+.note-ta::placeholder { color: var(--mid); opacity: 1; }
+
+#note-pop {
+  position: fixed; z-index: 15; width: min(320px, 90vw); box-sizing: border-box; padding: 12px;
+  background: var(--paper); color: var(--ink); border: 2px solid var(--ink); font-family: var(--ui);
+}
+#note-pop .note-quote { cursor: default; max-height: 84px; overflow: hidden; margin-bottom: 9px; color: var(--mid); }
+#note-pop .note-ta { overflow-y: auto; height: 92px; }
+.note-btns { display: flex; gap: 6px; margin-top: 9px; }
+.note-btns button { padding: 5px 10px; font-size: 13px; }
+.note-btns button:first-child { background: var(--ink); color: var(--paper); }
