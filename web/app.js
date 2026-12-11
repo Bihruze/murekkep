@@ -1676,6 +1676,7 @@ const App = {
   on, emit, api, h, $, kv, toast, log, clean, clamp, libFilters, registerPanel, addToolButton,
   togglePanel, closePanels, panelOpen, openBook, showLibrary, renderLibrary, relayout, showChapter, gotoPage, showPDF,
   hlRange, applyHighlights, gotoHighlight, progress, currentLabel, speechLang, coverEl, bookURL,
+  xhrText,
   rectPage, showRect, scrollToY, fracNow, gotoFrac,   // kaydırma modunu da bilen konum yardımcıları
   BASE, DEFAULTS, frame, reader,
   get S() { return S; }, get cur() { return cur; }, get colors() { return colors; },

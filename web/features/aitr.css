@@ -46,3 +46,12 @@
   background-image: linear-gradient(45deg, transparent 50%, var(--ink) 50%), linear-gradient(135deg, var(--ink) 50%, transparent 50%);
   background-position: calc(100% - 15px) 55%, calc(100% - 10px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
 #aitr-prefs-box button { max-width: 100%; white-space: normal; text-align: left; }
+
+/* Tüm kitabı çevir */
+.aitr-book { margin: 4px 0 14px; padding-top: 12px; border-top: 1px solid var(--mid); }
+.aitr-book h3 { margin: 0 0 8px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--mid); }
+.aitr-book p { margin: 0 0 8px; font-size: 13.5px; line-height: 1.45; }
+.aitr-prog { height: 6px; margin: 4px 0 8px; border: 1px solid var(--ink); }
+.aitr-prog i { display: block; height: 100%; background: var(--ink); transition: width .3s ease-out; }
+.aitr-job:empty { display: none; }
+.aitr-job { font-variant-numeric: tabular-nums; }

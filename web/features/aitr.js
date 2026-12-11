@@ -159,9 +159,10 @@
 
   // ---------- çeviri katmanı ----------
   // Çeviri, sayfanın kendisiyle aynı yazı tipi, kenar boşlukları ve sütunlarla sayfanın yerine çizilir.
+  const chip = h('span', { class: 'aitr-job' });   // tüm kitap çevirisinin ilerlemesi
   const body = h('div', { class: 'aitr-body' }), headText = h('span', { class: 'aitr-lang' }, 'Çeviri'), foot = h('div', { class: 'aitr-foot' });
   const sheet = h('div', { id: 'aitr', class: 'hidden' }, body,
-    h('div', { class: 'aitr-head' }, headText, h('button', { title: 'Özgün metne dön', onclick: () => show(false) }, 'Özgün metin')), foot);
+    h('div', { class: 'aitr-head' }, chip, headText, h('button', { title: 'Özgün metne dön', onclick: () => show(false) }, 'Özgün metin')), foot);
   $('#stage').append(sheet);
   sheet.addEventListener('click', e => {   // kitaptaki gibi: kenarlar sayfa çevirir, yazıya tek tık menüyü açar
     App.cancelClick();
@@ -328,6 +329,138 @@
     if (on) translatePage(true); else seq++;
   }
 
+  // ---------- tüm kitabı çevir ----------
+  // Bütün bölümler okunur, çevrilmemiş paragraflar toplu isteklerle (en çok 2 aynı anda) çevrilir.
+  // Her parti hemen diske yazılır; duraklatılıp sonra kaldığı yerden devam eder (çevrilmiş olan tekrar gönderilmez).
+  const PRICES = { 'claude-opus-5-5': [4, 20], 'claude-sonnet-5-5': [2, 10], 'claude-haiku-5-5': [0.10, 0.50] };   // $ / milyon token: giriş, çıkış
+  const job = { state: 'idle', bookId: null, title: '', todo: [], done: 0, total: 0, err: '', plan: null };
+  const BATCH_CHARS = 5000, BATCH_MAX = 30, PARALLEL = 2;
+  async function bookBlocks(cur, c) {
+    const out = [], seenKey = new Set();
+    for (let i = 0; i < cur.spine.length; i++) {
+      let d;
+      try { d = new DOMParser().parseFromString(await App.xhrText(cur.spine[i].url), 'text/html'); } catch (e) { continue; }
+      if (!d.body) continue;
+      const seen = new Set(), w = d.createTreeWalker(d.body, 4 /* TEXT */);
+      for (let n = w.nextNode(); n; n = w.nextNode()) {
+        if (!/\S/.test(n.data)) continue;
+        const b = blockOf(n);
+        if (!b || seen.has(b)) continue;
+        seen.add(b);
+        const text = ownText(b);
+        if (!/\p{L}|\p{N}/u.test(text)) continue;
+        const key = pkey(c, text);
+        if (seenKey.has(key)) continue;
+        seenKey.add(key);
+        out.push({ text, key, head: /^h\d$/i.test(b.localName) });
+      }
+    }
+    return out;
+  }
+  function estimate(chars, c) {
+    const model = modelOf(c, c.provider), price = c.provider === 'anthropic' ? PRICES[model] : null;
+    const batches = Math.ceil(chars / BATCH_CHARS);
+    const tin = Math.round(chars / 4 + batches * 220), tout = Math.round(chars / 4 * 1.5);   // çeviri çıktısı genelde daha çok token tutar
+    return { tin, tout, usd: price ? (tin * price[0] + tout * price[1]) / 1e6 : null, model };
+  }
+  const fmtUsd = v => v < 0.01 ? '0,01 $\'dan az' : '~' + (v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : Math.round(v)).toString().replace('.', ',') + ' $';
+  const fmtK = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' milyon' : n >= 1000 ? Math.round(n / 1000) + ' bin' : String(n);
+  function jobChanged() {
+    if (!pop.classList.contains('hidden')) { renderPop(); const b = pop.querySelector('.aitr-book'); if (b) b.scrollIntoView({ block: 'nearest' }); }
+    renderPrefsBox(); jobChip();
+  }
+  async function planBook() {
+    const cur = App.cur, c = cfg();
+    if (!cur || cur.pdf) return;
+    if (!keys[c.provider]) await loadKeys();
+    if (!keys[c.provider]) { popErr = NOKEY; return jobChanged(); }
+    if (!modelOf(c, c.provider)) { popErr = 'Model adı boş.'; return jobChanged(); }
+    if (c.source && fold(langEn(c.source)) === fold(langEn(c.target))) { popErr = 'Kaynak dil ile hedef dil aynı. Birini değiştir.'; return jobChanged(); }
+    Object.assign(job, { state: 'planning', bookId: cur.entry.id, title: cur.entry.title || '', err: '', plan: null });
+    jobChanged();
+    await loadStore(cur.entry.id);
+    const all = await bookBlocks(cur, c);
+    if (job.state !== 'planning' || job.bookId !== cur.entry.id) return;
+    const todo = all.filter(b => !store.map[b.key]);
+    const chars = todo.reduce((a, b) => a + b.text.length, 0);
+    job.plan = { all: all.length, todo, chars, est: estimate(chars, c), cfg: c };
+    job.state = todo.length ? 'confirm' : 'done';
+    job.done = all.length - todo.length; job.total = all.length;
+    jobChanged();
+  }
+  async function runBook() {
+    if (!job.plan || !['confirm', 'paused'].includes(job.state)) return;
+    const { cfg: c } = job.plan, model = modelOf(c, c.provider), id = job.bookId;
+    job.state = 'running'; job.err = '';
+    jobChanged();
+    // kalanlar: önbellekte olmayanlar (duraklatıp devam edince yapılanlar atlanır)
+    const left = () => job.plan.todo.filter(b => !(store.id === id ? store.map[b.key] : done.has(b.key)));
+    const done = new Set();
+    const queue = [];
+    let cur = [], n = 0;
+    for (const b of left()) {
+      if (cur.length && (n + b.text.length > BATCH_CHARS || cur.length >= BATCH_MAX)) { queue.push(cur); cur = []; n = 0; }
+      cur.push(b); n += b.text.length;
+    }
+    if (cur.length) queue.push(cur);
+    let failed = 0;
+    const worker = async () => {
+      while (queue.length && job.state === 'running' && job.bookId === id) {
+        const part = queue.shift();
+        let r = await request(c, model, id, part);
+        if (r && r.error && r.error !== 'nokey') { await new Promise(t => setTimeout(t, 3000)); if (job.state === 'running') r = await request(c, model, id, part); }
+        if (r && r.error) {
+          queue.unshift(part);
+          if (job.state === 'running') { job.state = 'paused'; job.err = r.error === 'nokey' ? NOKEY : String(r.error).slice(0, 200); }
+          failed++;
+          break;
+        }
+        for (const b of part) done.add(b.key);
+        job.done += part.length;
+        flush();   // her parti hemen diske
+        jobChanged();
+        if (on && App.cur && App.cur.entry.id === id) translatePage(false);   // açık sayfa da çevrildiyse göster
+      }
+    };
+    await Promise.all(Array.from({ length: PARALLEL }, worker));
+    if (job.bookId !== id) return;
+    if (job.state === 'running') { job.state = queue.length || failed ? 'paused' : 'done'; if (job.state === 'done') App.toast(`Kitap çevrildi: ${job.title}`); }
+    jobChanged();
+  }
+  function pauseBook() { if (job.state === 'running') { job.state = 'paused'; jobChanged(); } }
+  function cancelBook() { Object.assign(job, { state: 'idle', plan: null, err: '', done: 0, total: 0 }); jobChanged(); }
+  // Çeviri açıkken sağ üstte küçük ilerleme yazısı
+  function jobChip() {
+    const show = job.state === 'running' && App.cur && App.cur.entry.id === job.bookId;
+    chip.textContent = show ? `Kitap: %${Math.floor(job.done / Math.max(1, job.total) * 100)}` : '';
+  }
+  function bookBox() {
+    const mk = (text, isOn, fn) => h('button', { class: isOn ? 'on' : '', onclick: fn }, text);
+    const box = h('div', { class: 'aitr-book' }, h('h3', {}, 'Tüm kitap'));
+    const cur = App.cur, mine = cur && job.bookId === cur.entry.id;
+    const bar = () => h('div', { class: 'aitr-prog' }, h('i', { style: `width:${Math.floor(job.done / Math.max(1, job.total) * 100)}%` }));
+    const st = mine ? job.state : (job.state === 'running' || job.state === 'paused') ? 'other' : 'idle';
+    if (st === 'other') box.append(h('p', { class: 'aitr-hint' }, `Şu an başka bir kitap çevriliyor: ${job.title} (%${Math.floor(job.done / Math.max(1, job.total) * 100)}).`));
+    else if (st === 'idle') box.append(mk('Tüm kitabı çevir…', false, () => planBook()),
+      h('p', { class: 'aitr-hint' }, 'Önce kitabın uzunluğuna göre tahmini ücret gösterilir; onaylamadan hiçbir şey gönderilmez.'));
+    else if (st === 'planning') box.append(h('p', { class: 'aitr-hint' }, 'Kitap okunuyor, hesaplanıyor…'));
+    else if (st === 'confirm') {
+      const { est, chars, all, todo } = job.plan;
+      const words = Math.round(chars / 6);
+      box.append(h('p', {}, `${todo.length} paragraf (yaklaşık ${fmtK(words)} kelime) çevrilecek` + (all > todo.length ? `; ${all - todo.length} paragraf zaten çevrili.` : '.')),
+        h('p', {}, est.usd != null ? `Tahmini ücret: ${fmtUsd(est.usd)} (${est.model}). Gerçek tutar biraz farklı olabilir.`
+          : `Yaklaşık ${fmtK(est.tin)} giriş + ${fmtK(est.tout)} çıkış tokenı (${est.model}). Ücreti servisin fiyat sayfasından hesaplayabilirsin.`),
+        h('div', { class: 'aitr-go' }, mk('Başlat', true, () => runBook()), mk('Vazgeç', false, cancelBook)));
+    } else if (st === 'running') box.append(bar(), h('p', {}, `Çevriliyor: ${job.done} / ${job.total} paragraf. Okumaya devam edebilirsin.`),
+      h('div', { class: 'aitr-go' }, mk('Duraklat', false, pauseBook)));
+    else if (st === 'paused') box.append(bar(), h('p', {}, `Duraklatıldı: ${job.done} / ${job.total} paragraf.`),
+      ...(job.err ? [h('p', { class: 'aitr-err' }, job.err)] : []),
+      h('div', { class: 'aitr-go' }, mk('Devam et', true, () => runBook()), mk('Durdur', false, cancelBook)));
+    else if (st === 'done') box.append(h('p', {}, `Tüm kitap çevrildi (${job.total} paragraf). Çeviriler kalıcı olarak kaydedildi.`),
+      h('div', { class: 'aitr-go' }, mk('Tamam', false, cancelBook)));
+    return box;
+  }
+
   // ---------- model listesi ----------
   const modelState = {};   // `${sağlayıcı}|${adres}` → {state:'loading'|'ok'|'err', models}
   const mkey = (p, c) => p + '|' + (p === 'other' ? c.baseURL : '');
@@ -423,6 +556,7 @@
           closePop(); show(true);
         }),
         ...(on ? [mk('Özgün metne dön', false, () => { closePop(); show(false); })] : [])));
+      if (App.cur && !App.cur.pdf) out.push(bookBox());
     } else if (App.cur && !App.cur.pdf) {
       // WKWebView'de confirm() yok: ikinci tıklamayla onay.
       let armed = false;
