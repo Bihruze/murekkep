@@ -231,3 +231,10 @@ body.dark #grain { display: none; }
 /* Kaydırma modu: iframe durum satırının üstünde biter, metin alttaki yazıyla çakışmaz; orta kıvrım yok. */
 #reader.scroll #frame { top: 28px; bottom: 36px; height: calc(100% - 64px); }
 #reader.scroll #spine { display: none; }
+
+/* Kenar ipucu: sayfa yalnızca kenar boşluklarına tıklayınca çevrilir */
+.edge-hint { position: absolute; top: 0; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: center;
+  font-family: var(--ui); font-size: 30px; line-height: 1; color: var(--mid); opacity: 0; transition: opacity .15s ease-out; pointer-events: none; }
+.edge-hint.l { left: 0; } .edge-hint.r { right: 0; }
+.edge-hint.show { opacity: .75; }
+#reader.scroll .edge-hint { display: none; }

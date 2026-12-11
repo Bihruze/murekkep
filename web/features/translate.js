@@ -6,9 +6,26 @@
   const bar = h('div', { id: 'tr-bar', class: 'hidden' });
   App.reader.append(bar);
   const enabled = () => App.S.trBar ?? true;
-  let seq = 0, timer = 0, lastText = '';
+  const atWord = () => (App.S.trPos || 'word') === 'word';   // kart kelimenin altında mı, sayfanın altında mı
+  let seq = 0, timer = 0, lastText = '', anchor = null;
   let ctx = null, lastArgs = null, ctxT = 0, ctxBusy = false, ctxNext = null, lastCtx = null;   // bağlamdaki anlam (yapay zekâ)
-  const hide = () => { seq++; lastText = ''; ctx = null; clearTimeout(ctxT); ctxNext = null; bar.classList.add('hidden'); };
+  const hide = () => { seq++; lastText = ''; anchor = null; ctx = null; clearTimeout(ctxT); ctxNext = null; bar.classList.add('hidden'); };
+
+  // Kartı seçilen kelimenin hemen altına (yer yoksa üstüne) koy; içerik büyüdükçe yeniden hizalanır.
+  function place() {
+    const word = atWord() && anchor;
+    bar.classList.toggle('at-word', !!word);
+    if (!word) { bar.style.left = bar.style.top = ''; return; }
+    const fr = App.frame.getBoundingClientRect(), rr = App.reader.getBoundingClientRect();
+    const W = App.reader.clientWidth, H = App.reader.clientHeight, bw = bar.offsetWidth, bh = bar.offsetHeight;
+    const cx = fr.left - rr.left + anchor.left + anchor.width / 2;
+    const below = fr.top - rr.top + anchor.bottom + 10, above = fr.top - rr.top + anchor.top - 10 - bh;
+    const x = Math.min(Math.max(12, cx - bw / 2), W - bw - 12);
+    const y = below + bh <= H - 12 || above < 12 ? Math.min(below, H - bh - 12) : above;
+    bar.style.left = Math.round(x) + 'px'; bar.style.top = Math.round(y) + 'px';
+    bar.style.setProperty('--tip', Math.round(Math.min(Math.max(14, cx - x), bw - 14)) + 'px');
+    bar.classList.toggle('up', y !== Math.min(below, H - bh - 12));
+  }
 
   // Seçimi kapsayan cümle (seçimin bulunduğu blok öğenin metninden, en fazla ~400 karakter).
   const BLOCKS = /^(p|h[1-6]|li|blockquote|dd|dt|td|th|pre|figcaption|caption|div|section|article|body)$/i;
@@ -69,6 +86,7 @@
       ...(opts.src ? [h('div', { class: 'tr-src' }, opts.src)] : []),
       ...(otherTarget() ? [h('div', { class: 'tr-note' }, 'Ücretsiz sözlük yalnızca Türkçe–İngilizce; bağlamlı anlam yapay zekâ ile.')] : []));
     bar.classList.remove('hidden');
+    place();
   }
 
   async function run(text, range) {
@@ -208,9 +226,7 @@
 
   App.on('doc', doc => {
     closeSel(); hideBtn();
-    doc.addEventListener('selectionchange', () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
+    const check = () => {
         const sel = App.frame.contentWindow.getSelection();
         const text = sel && !sel.isCollapsed ? App.clean(String(sel)).replace(/\s+/g, ' ').trim() : '';
         if (!text || !/\p{L}/u.test(text) || !App.cur || App.cur.pdf) { hideBtn(); return hide(); }
@@ -221,11 +237,14 @@
         }
         hideBtn();
         if (!enabled() || text.length > 300) return hide();
-        if (text === lastText) return;
+        const range = sel.getRangeAt(0);
+        anchor = range.getBoundingClientRect();
+        if (text === lastText) return place();
         lastText = text;
-        run(text, sel.getRangeAt(0).cloneRange());
-      }, 350);
-    });
+        run(text, range.cloneRange());
+    };
+    doc.addEventListener('selectionchange', () => { clearTimeout(timer); timer = setTimeout(check, 350); });
+    doc.addEventListener('dblclick', () => { clearTimeout(timer); timer = setTimeout(check, 0); });   // çift tık: anlam hemen
     doc.addEventListener('mousedown', e => { if (e.button === 0) closeSel(); });
     doc.addEventListener('scroll', () => { hideBtn(); closeSel(); }, true);
   });
@@ -235,12 +254,14 @@
   App.on('page', () => { hide(); hideBtn(); closeSel(); });
   App.on('close', () => { hide(); hideBtn(); closeSel(); });
   App.on('prefs', (el, { row, btn }) => {
-    const opt = (v, label) => { const b = btn(label, () => App.setS({ trBar: v })); b.classList.toggle('on', enabled() === v); return b; };
-    const r = row('Seçilen kelimenin çevirisi (altta)', opt(true, 'Açık'), opt(false, 'Kapalı'));
+    const cur = !enabled() ? 'off' : atWord() ? 'word' : 'bottom';
+    const opt = (v, label) => { const b = btn(label, () => App.setS(v === 'off' ? { trBar: false } : { trBar: true, trPos: v })); b.classList.toggle('on', cur === v); return b; };
+    const r = row('Kelimenin anlamı (çift tıkla)', opt('word', 'Kelimenin altında'), opt('bottom', 'Sayfanın altında'), opt('off', 'Kapalı'));
     const before = [...el.children].find(c => /Sayfa çevirme/i.test(c.textContent) && c.classList.contains('row'));
     el.insertBefore(r, before || null);
   });
-  App.on('settings', () => { if (!enabled()) hide(); });
+  App.on('settings', () => { if (!enabled()) hide(); else if (!bar.classList.contains('hidden')) place(); });
+  window.addEventListener('resize', () => { if (!bar.classList.contains('hidden')) hide(); });
   // Kelime defteri için: bu kelimenin son alınan bağlamdaki anlamı
   const ctxFor = w => lastCtx && lastCtx.word.toLocaleLowerCase('tr') === String(w || '').toLocaleLowerCase('tr') ? lastCtx.text : '';
   window.TrBar = { run, hide, ctxFor, sentenceOf, openSel, closeSel };

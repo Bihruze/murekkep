@@ -158,31 +158,56 @@
   }
 
   // ---------- çeviri katmanı ----------
-  const body = h('div', { class: 'aitr-body' }), headText = h('span', {}, 'Çeviri');
-  const sheet = h('div', { id: 'aitr', class: 'hidden' },
-    h('div', { class: 'aitr-head' }, headText, h('button', { title: 'Çeviriyi kapat', onclick: () => show(false) }, 'Özgün metne dön ×')), body);
+  // Çeviri, sayfanın kendisiyle aynı yazı tipi, kenar boşlukları ve sütunlarla sayfanın yerine çizilir.
+  const body = h('div', { class: 'aitr-body' }), headText = h('span', { class: 'aitr-lang' }, 'Çeviri'), foot = h('div', { class: 'aitr-foot' });
+  const sheet = h('div', { id: 'aitr', class: 'hidden' }, body,
+    h('div', { class: 'aitr-head' }, headText, h('button', { title: 'Özgün metne dön', onclick: () => show(false) }, 'Özgün metin')), foot);
   $('#stage').append(sheet);
-  sheet.addEventListener('click', e => {   // kenarlara tıklamak sayfa çevirir (metin seçerken değil)
-    if (e.target.closest('button') || String(getSelection())) return;
-    const r = sheet.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
-    if (x < 0.25) App.prev(); else if (x > 0.75) App.next();
+  sheet.addEventListener('click', e => {   // kitaptaki gibi: kenarlar sayfa çevirir, yazıya tek tık menüyü açar
+    App.cancelClick();
+    if (e.detail > 1 || e.target.closest('button') || String(getSelection()).trim()) return;
+    App.textClick(e.clientX - sheet.getBoundingClientRect().left);
   });
+  sheet.addEventListener('dblclick', () => App.cancelClick());
+  sheet.addEventListener('mousemove', e => App.updateEdge(e.clientX - sheet.getBoundingClientRect().left));
+  sheet.addEventListener('mouseleave', () => App.updateEdge(null));
   let on = false, seq = 0;
   const inflight = new Map();   // paragraf anahtarı → istek sözü (aynı paragraf iki kez gönderilmesin)
 
+  let baseFs = 16;
   function frameStyle() {
-    const d = App.frame.contentDocument, cs = d && d.body ? App.frame.contentWindow.getComputedStyle(d.body) : null;
-    const two = App.reader.classList.contains('spread');
-    Object.assign(body.style, { fontFamily: cs ? cs.fontFamily : '', fontSize: cs ? cs.fontSize : '', lineHeight: cs ? cs.lineHeight : '', columnCount: two ? 2 : 1 });
+    const d = App.frame.contentDocument, win = App.frame.contentWindow, cur = App.cur;
+    const cs = d && d.body ? win.getComputedStyle(d.body) : null;
+    const para = d && d.querySelector('p'), ps = para ? win.getComputedStyle(para) : null;
+    const two = !!cur && !cur.scroll && App.reader.classList.contains('spread');
+    const padH = (cur && cur.padH) || 40, padT = (cur && cur.padT) || 54, padB = (cur && cur.padB) || 58;
+    baseFs = cs ? parseFloat(cs.fontSize) || 16 : 16;
+    Object.assign(body.style, {
+      fontFamily: cs ? cs.fontFamily : '', fontSize: baseFs + 'px', lineHeight: cs ? cs.lineHeight : '',
+      webkitTextStroke: cs ? cs.webkitTextStroke : '', textAlign: ps ? ps.textAlign : 'justify',
+      padding: `${padT}px ${padH}px ${padB}px`, columnCount: two ? 2 : 1, columnGap: 2 * padH + 'px',
+    });
+    body.classList.remove('flow');
   }
+  // Çeviri genelde özgünden uzun: önce yazıyı biraz küçült (en çok %18), yine sığmazsa sayfa içinde kaydır.
+  function fit() {
+    const over = () => body.scrollWidth > body.clientWidth + 2 || body.scrollHeight > body.clientHeight + 2;
+    body.style.fontSize = baseFs + 'px';
+    for (let f = 0.96; over() && f >= 0.82; f -= 0.035) body.style.fontSize = (baseFs * f).toFixed(2) + 'px';
+    if (over()) body.classList.add('flow');
+    sheet.scrollTop = 0;
+  }
+  function setFoot(...kids) { foot.replaceChildren(...kids); foot.classList.toggle('hidden', !kids.length); }
   function paint(text, note) {
     frameStyle();
     body.replaceChildren(...String(text).split(/\n{2,}/).map(p => h('p', { class: note ? 'aitr-note' : '' }, p)));
-    body.scrollTop = 0;
+    setFoot();
+    fit();
   }
   function setHead(c) {
     const n = doneCount();
-    headText.textContent = `Çeviri · ${c.source || 'otomatik'} → ${c.target} · ${modelOf(c, c.provider)}` + (n ? ` · bu kitapta ${n} paragraf çevrildi` : '');
+    headText.textContent = `${c.source || 'Otomatik'} → ${c.target}`;
+    headText.title = `${modelOf(c, c.provider)}` + (n ? ` · bu kitapta ${n} paragraf çevrildi` : '');
   }
   // Paragrafları özgün sırayla çiz; çevrilmemiş olanlar soluk özgün metinle durur.
   function paintBlocks(blocks, c, state, extra) {
@@ -201,11 +226,12 @@
       out.push(h('p', { class: 'aitr-orig' + (b.head ? ' aitr-h' : '') }, b.text));
     }
     const notes = [];
-    if (state === 'busy') notes.push(h('p', { class: 'aitr-note' }, `Çevriliyor… (${missing} paragraf)`));
-    else if (state === 'error') notes.push(h('p', { class: 'aitr-note' }, 'Çeviri yapılamadı.\n' + extra));
-    if (missing && state !== 'busy') notes.push(h('p', {}, h('button', { class: 'on', onclick: () => translatePage(true) }, missing === blocks.length ? 'Bu sayfayı çevir' : `Bu sayfayı çevir (${missing} paragraf eksik)`)));
-    body.replaceChildren(...notes.slice(0, state === 'error' ? 1 : 0), ...out, ...notes.slice(state === 'error' ? 1 : 0));
-    body.scrollTop = 0;
+    if (state === 'busy') notes.push(h('span', { class: 'aitr-busy' }, `Çevriliyor… (${missing} paragraf)`));
+    else if (state === 'error') notes.push(h('span', { class: 'aitr-errline' }, 'Çeviri yapılamadı: ' + String(extra).slice(0, 160)));
+    if (missing && state !== 'busy') notes.push(h('button', { class: 'on', onclick: () => translatePage(true) }, missing === blocks.length ? 'Bu sayfayı çevir' : `Bu sayfayı çevir (${missing} paragraf eksik)`));
+    body.replaceChildren(...out);
+    setFoot(...notes);
+    fit();
     setHead(c);
   }
 

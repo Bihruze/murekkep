@@ -35,3 +35,10 @@
 #tr-sel-pop button { font-size: 13px; padding: 4px 12px; }
 #tr-sel-pop, #tr-sel-pop * { -webkit-user-select: text; user-select: text; }
 #tr-sel-pop button { -webkit-user-select: none; user-select: none; }
+
+/* Kelimenin altında açılan kart (çift tıklama) */
+#tr-bar.at-word { bottom: auto; transform: none; width: max-content; max-width: min(440px, calc(100% - 24px)); font-size: 15px;
+  box-shadow: 0 6px 22px rgba(0,0,0,.16); }
+#tr-bar.at-word::before { content: ''; position: absolute; top: -8px; left: calc(var(--tip, 50%) - 7px); width: 12px; height: 12px;
+  background: var(--paper); border-left: 2px solid var(--ink); border-top: 2px solid var(--ink); transform: rotate(45deg); }
+#tr-bar.at-word.up::before { top: auto; bottom: -8px; transform: rotate(225deg); }

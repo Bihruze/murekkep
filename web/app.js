@@ -586,7 +586,9 @@ function setupDoc() {
   doc.addEventListener('keydown', onKey);
   doc.addEventListener('click', onFrameClick);
   doc.addEventListener('wheel', onWheel, { passive: false });
-  doc.addEventListener('mousemove', e => onHover(e.clientY + frame.offsetTop));
+  doc.addEventListener('mousemove', e => { onHover(e.clientY + frame.offsetTop); updateEdge(e.clientX); });
+  doc.addEventListener('mouseleave', () => updateEdge(null));
+  doc.addEventListener('dblclick', cancelClick);
   frame.contentWindow.addEventListener('scroll', onScroll, { passive: true });
   emit('doc', doc);
 }
@@ -1591,8 +1593,42 @@ function onFrameClick(e) {
     const bottom = frame.contentDocument.body.getBoundingClientRect().bottom - cur.padB;
     if (e.clientY <= bottom && e.clientY >= bottom - NEXT_H && Math.abs(e.clientX - cur.vw / 2) <= NEXT_W / 2) { cur.moved = true; showChapter(cur.idx + 1, {}); return; }
   }
+  clearTimeout(clickT);
+  if (e.detail > 1) return;   // çift tıklama: kelime seçilir (anlamı çıkar), sayfa çevrilmez, menü açılmaz
   if (String(frame.contentWindow.getSelection()).trim()) return;
-  pageClick(e.clientX, cur.vw || frame.clientWidth);
+  textClick(e.clientX);
+}
+
+// Kitap metninde tıklama: sayfayı yalnızca kenar boşlukları çevirir; yazının üstüne tek tık üst menüyü açar/kapatır.
+// Menü kısa bir gecikmeyle açılır ki çift tıklama (kelime anlamı) onu tetiklemesin.
+let clickT = 0;
+function edgeW() {
+  const w = (cur && cur.vw) || frame.clientWidth;
+  return Math.round(Math.max(28, Math.min(((cur && cur.padH) || 40) - 6, w * 0.2)));
+}
+function textClick(x) {
+  if (panelOpen()) { closePanels(); reader.classList.remove('bar'); return; }
+  const w = (cur && cur.vw) || frame.clientWidth, ew = edgeW();
+  if (cur && !cur.scroll && !cur.pdf) {
+    if (x < ew) return prev();
+    if (x > w - ew) return next();
+  }
+  clearTimeout(clickT);
+  clickT = setTimeout(() => reader.classList.toggle('bar'), 260);
+}
+function cancelClick() { clearTimeout(clickT); }
+// Kenara gelince hafif bir ‹ › oku: sayfanın oradan çevrildiğini gösterir.
+const edgeL = h('div', { class: 'edge-hint l' }, '‹'), edgeR = h('div', { class: 'edge-hint r' }, '›');
+$('#stage').append(edgeL, edgeR);
+function updateEdge(x) {
+  const off = !cur || cur.scroll || cur.pdf || x == null;
+  const ew = edgeW(), w = (cur && cur.vw) || frame.clientWidth;
+  const l = !off && x < ew, r = !off && x > w - ew;
+  edgeL.style.width = edgeR.style.width = ew + 'px';
+  edgeL.classList.toggle('show', l); edgeR.classList.toggle('show', r);
+  const d = frame.contentDocument;
+  if (d && d.documentElement) d.documentElement.style.cursor = l || r ? 'pointer' : '';
+  return l || r;
 }
 
 let wheelLast = 0;
@@ -1634,7 +1670,7 @@ const App = {
       status: [$('#st-top').textContent, $('#st-right').textContent].filter(Boolean).join(' · '), errors,
     });
   },
-  next, prev, goTo, setS, doCmd, pageClick, toggleTwo, runSearch, pageText, hyphenateTR, addHighlight,
+  next, prev, goTo, setS, doCmd, pageClick, textClick, cancelClick, edgeW, updateEdge, toggleTwo, runSearch, pageText, hyphenateTR, addHighlight,
   // --- eklenti API'si (FEATURES.md) ---
   pageParas,
   on, emit, api, h, $, kv, toast, log, clean, clamp, libFilters, registerPanel, addToolButton,
