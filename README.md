@@ -4,6 +4,22 @@ An e-ink style book reader that is easy on the eyes. For macOS and Windows.
 
 Neutral grey paper, no pure white or pure black, pages that curl like real paper, proper hyphenation, and everything you need while reading: dictionary, translation, notes and read-aloud. The interface is in Turkish.
 
+## Download
+
+| | |
+|---|---|
+| **Windows** (most PCs) | [Download installer](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Setup-x64.exe) |
+| **Windows on ARM** (Surface Pro X, Copilot+ PCs) | [Download installer](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Setup-arm64.exe) |
+| **macOS** (Apple Silicon, macOS 13+) | [Download for Mac](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Mac.zip) |
+
+No installation wanted on Windows? Get the [portable version](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Portable-x64.exe) instead. All files: [Releases](https://github.com/Bihruze/murekkep/releases/latest).
+
+**First launch.** The app is free and not signed by Microsoft or Apple, so you will see a warning once:
+- **Windows:** "Windows protected your PC" → click **More info** → **Run anyway**.
+- **Mac:** unzip, drag **Mürekkep** into **Applications**, then **right-click** the app → **Open** → **Open**. (If there is no Open button: System Settings → Privacy & Security → **Open Anyway**.)
+
+Then drag a book (EPUB, PDF, TXT) onto the window, or click **Kitap Ekle…** (Add book).
+
 ## Features
 
 **Reading**
@@ -36,13 +52,9 @@ Neutral grey paper, no pure white or pure black, pages that curl like real paper
 
 **Read aloud**: system voices with speed and voice selection; turns the page by itself.
 
-## Install
+## Build from source
 
-### macOS (13 or later, Apple Silicon)
-
-Download `Murekkep-mac-arm64.zip` from [Releases](https://github.com/Bihruze/murekkep/releases), unzip it and move `Mürekkep.app` to Applications. The app is not notarized by Apple, so the first time macOS will say it cannot verify the app: right-click the app → Open → Open (or System Settings → Privacy & Security → "Open Anyway").
-
-Or build it yourself:
+**macOS** (Xcode Command Line Tools: `xcode-select --install`):
 
 ```sh
 git clone https://github.com/Bihruze/murekkep.git
@@ -50,13 +62,7 @@ cd murekkep
 ./build.sh            # installs to ~/Applications/Mürekkep.app
 ```
 
-Requires the Xcode Command Line Tools (`xcode-select --install`).
-
-### Windows
-
-Download the installer (`Murekkep-Setup-….exe`) or the portable build from [Releases](https://github.com/Bihruze/murekkep/releases). The app is not code-signed, so Windows SmartScreen may warn you: choose "More info" → "Run anyway".
-
-To run from source (Node 20+):
+**Windows** (Node 20+):
 
 ```sh
 cd windows

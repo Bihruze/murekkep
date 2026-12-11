@@ -71,11 +71,11 @@ jobs:
       - name: Derle (macOS, Apple Silicon)
         run: ./build.sh dist
       - name: Paketle
-        run: ditto -c -k --keepParent "dist/Mürekkep.app" "dist/Murekkep-mac-arm64.zip"
+        run: ditto -c -k --keepParent "dist/Mürekkep.app" "dist/Murekkep-Mac.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: Murekkep-mac-arm64
-          path: dist/Murekkep-mac-arm64.zip
+          path: dist/Murekkep-Mac.zip
           if-no-files-found: error
 
   release:

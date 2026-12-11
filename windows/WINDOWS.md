@@ -148,7 +148,7 @@ MUREKKEP_HOME=/tmp/murekkep-test npx electron . \
 - Geliştirmede `web/` doğrudan `../web`'den okunur (`MUREKKEP_WEB` ortam değişkeniyle başka bir kök verilebilir).
 - Paketlemede electron-builder `extraResources` ile `../web` → `resources/web` kopyalanır; `main.js` paketlenmişken `process.resourcesPath/web`'i kullanır. **`web/` klasörüne dosya kopyalama ya da değişiklik yapma.**
 - `windows/resources/` altındaki her şey (ör. `resources/dict/…`) paketlenince `process.resourcesPath/`'e kopyalanır (`resources/dict/x` → `process.resourcesPath/dict/x`). Geliştirmede aynı dosya `path.join(__dirname, '..', 'resources', …)` (handlers içinden) yolundadır; ikisini `app.isPackaged` ile seç.
-- Yapılandırma `package.json` → `"build"` (electron-builder 26). Hedefler: NSIS kurulum (Türkçe, kullanıcı başına, yönetici izni istemez, masaüstü + Başlat menüsü kısayolu, epub/pdf/txt/md ilişkilendirmesi), taşınabilir exe, zip; her biri x64 ve arm64 için **ayrı** dosya (`--x64` / `--arm64` ayrı çalıştırılır, yoksa NSIS iki mimariyi tek dev kurulumda birleştirir). Dosya adları ASCII: `Murekkep-Setup-<sürüm>-<mimari>.exe`, `Murekkep-<sürüm>-<mimari>-portable.exe`, `Murekkep-<sürüm>-<mimari>.zip`. Yalnızca `tr` ve `en-US` Chromium dil paketleri girer.
+- Yapılandırma `package.json` → `"build"` (electron-builder 26). Hedefler: NSIS kurulum (Türkçe, kullanıcı başına, yönetici izni istemez, masaüstü + Başlat menüsü kısayolu, epub/pdf/txt/md ilişkilendirmesi), taşınabilir exe, zip; her biri x64 ve arm64 için **ayrı** dosya (`--x64` / `--arm64` ayrı çalıştırılır, yoksa NSIS iki mimariyi tek dev kurulumda birleştirir). Dosya adları ASCII: `Murekkep-Setup-<mimari>.exe`, `Murekkep-Portable-<mimari>.exe`, `Murekkep-Windows-<mimari>.zip`. Yalnızca `tr` ve `en-US` Chromium dil paketleri girer.
 - Simge: `build/icon.ico` (256 PNG + 128/64/48/32/16 BMP) ve `build/icon.png` (1024) — Mac simgesiyle aynı (`make_icon.swift` → `.build/icon.png`). Yeniden üretmek: `magick ../.build/icon.png -define icon:auto-resize=256,128,64,48,32,16 build/icon.ico`.
 - Uygulama kodu (`main.js`, `preload.js`, `lib/`, `handlers/`) ve çalışma zamanı bağımlılıkları asar'a girer; `*.node`, `*.dll`, `*.exe` asar dışına açılır (`asarUnpack`). Yerel (native) npm modülü eklemekten kaçın; gerekiyorsa Windows için önceden derlenmiş olanı seç ve burada belirt. `pdfjs-dist`'in isteğe bağlı bağımlılığı `@napi-rs/canvas` kullanılmıyor ve pakete alınmıyor (Mac'te kurulu olan darwin ikilisi Windows paketine girmesin diye).
 
@@ -161,11 +161,11 @@ MUREKKEP_HOME=/tmp/murekkep-test npx electron . \
 
 ## Derleme ve kurulum (kullanıcı için)
 
-1. GitHub'daki **Releases** sayfasından bilgisayarına uygun dosyayı indir: çoğu bilgisayar için `Murekkep-Setup-<sürüm>-x64.exe`; Snapdragon/ARM dizüstüler için `…-arm64.exe`.
+1. GitHub'daki **Releases** sayfasından bilgisayarına uygun dosyayı indir: çoğu bilgisayar için `Murekkep-Setup-x64.exe`; Snapdragon/ARM dizüstüler için `…-arm64.exe`.
 2. İndirdiğin dosyayı çift tıkla. Mavi **"Windows bilgisayarınızı korudu"** penceresi çıkarsa **"Ek bilgi"** → **"Yine de çalıştır"** de. (Uygulama imzalı olmadığı için bu uyarı çıkar; bir kez yeterli.)
 3. Kurulum Türkçe açılır; yönetici izni istemez, yalnızca senin kullanıcın için kurar. Klasörü değiştirebilir ya da olduğu gibi **Kur**'a basabilirsin.
 4. Masaüstündeki ve Başlat menüsündeki **Mürekkep** simgesiyle aç. EPUB/PDF/TXT/MD dosyalarına sağ tıklayıp **Birlikte aç → Mürekkep** diyebilir, istersen varsayılan uygulama yapabilirsin (Ayarlar → Uygulamalar → Varsayılan uygulamalar).
-- Kurmadan kullanmak için `Murekkep-<sürüm>-x64-portable.exe` (tek dosya, çift tıkla çalışır) ya da `.zip`'i bir klasöre açıp `Murekkep.exe`'yi çalıştır.
+- Kurmadan kullanmak için `Murekkep-Portable-x64.exe` (tek dosya, çift tıkla çalışır) ya da `.zip`'i bir klasöre açıp `Murekkep.exe`'yi çalıştır.
 - Kitapların ve ayarların `%APPDATA%\Murekkep` klasöründe durur; kaldırınca silinmez.
 - Kaldırma: Ayarlar → Uygulamalar → Mürekkep → Kaldır.
 - Yeni npm bağımlılığı `dependencies`'e girer (çalışma zamanı), yalnızca yaygın/güvenilir paketler.

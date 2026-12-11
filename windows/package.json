@@ -96,7 +96,7 @@
         "zip"
       ],
       "signAndEditExecutable": true,
-      "artifactName": "Murekkep-${version}-${arch}.${ext}"
+      "artifactName": "Murekkep-Windows-${arch}.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -115,10 +115,10 @@
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "deleteAppDataOnUninstall": false,
-      "artifactName": "Murekkep-Setup-${version}-${arch}.${ext}"
+      "artifactName": "Murekkep-Setup-${arch}.${ext}"
     },
     "portable": {
-      "artifactName": "Murekkep-${version}-${arch}-portable.${ext}"
+      "artifactName": "Murekkep-Portable-${arch}.${ext}"
     },
     "electronLanguages": [
       "tr",
