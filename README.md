@@ -6,17 +6,35 @@ Neutral grey paper, no pure white or pure black, pages that curl like real paper
 
 ## Download
 
+### Mac (Apple Silicon, macOS 13+)
+
+Open **Terminal** and paste this one line. It downloads, installs and opens Mürekkep, with no security warning:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Bihruze/murekkep/main/install.sh | bash
+```
+
+<details>
+<summary>Prefer to download the zip yourself?</summary>
+
+1. [Download Murekkep-Mac.zip](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Mac.zip), open it and drag **Mürekkep** into **Applications**.
+2. Open it. macOS will say it "could not verify" the app (it is free and not notarized by Apple). Click **Done**.
+3. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to "Mürekkep", then **Open Anyway** again.
+
+You only need to do this once.
+</details>
+
+### Windows
+
 | | |
 |---|---|
-| **Windows** (most PCs) | [Download installer](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Setup-x64.exe) |
+| **Most PCs** | [Download installer](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Setup-x64.exe) |
 | **Windows on ARM** (Surface Pro X, Copilot+ PCs) | [Download installer](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Setup-arm64.exe) |
-| **macOS** (Apple Silicon, macOS 13+) | [Download for Mac](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Mac.zip) |
+| **No installation** | [Portable version](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Portable-x64.exe) |
 
-No installation wanted on Windows? Get the [portable version](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Portable-x64.exe) instead. All files: [Releases](https://github.com/Bihruze/murekkep/releases/latest).
+Windows may show "Windows protected your PC" the first time: click **More info** → **Run anyway**.
 
-**First launch.** The app is free and not signed by Microsoft or Apple, so you will see a warning once:
-- **Windows:** "Windows protected your PC" → click **More info** → **Run anyway**.
-- **Mac:** unzip, drag **Mürekkep** into **Applications**, then **right-click** the app → **Open** → **Open**. (If there is no Open button: System Settings → Privacy & Security → **Open Anyway**.)
+All files: [Releases](https://github.com/Bihruze/murekkep/releases/latest).
 
 Then drag a book (EPUB, PDF, TXT) onto the window, or click **Kitap Ekle…** (Add book).
 
