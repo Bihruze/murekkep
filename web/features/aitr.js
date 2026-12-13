@@ -566,8 +566,9 @@
       h('p', { class: 'aitr-hint' }, 'Yazınca liste süzülür; listede olmayan bir dili de yazabilirsin (Diğer). Kaynak boşsa kitabın dili kullanılır.')));
     out.push(row('Sayfa çevirince', mk('Ben isteyince çevir', !c.auto, () => set({ auto: false })), mk('Her sayfayı kendiliğinden çevir', !!c.auto, () => set({ auto: true }))));
     if (!inPop) {
-      const ctx = c.ctx ?? !!keys[p];
-      out.push(row('Seçilen kelimeye bağlamına göre anlam ver (yapay zekâ)', mk('Açık', ctx, () => set({ ctx: true })), mk('Kapalı', !ctx, () => set({ ctx: false }))));
+      const ctx = c.ctx === true;   // varsayılan kapalı: her kelime ücretli bir istek olur
+      out.push(row('Seçilen kelimeye bağlamına göre anlam ver (yapay zekâ)', mk('Açık', ctx, () => set({ ctx: true })), mk('Kapalı', !ctx, () => set({ ctx: false })),
+        h('p', { class: 'aitr-hint' }, 'Açıkken kelimeye her çift tıklayışta seçili servise kısa bir istek gider ve anahtarından ücret düşer. Sözlük anlamı ücretsizdir ve her zaman görünür.')));
     }
     if (inPop) {
       if (popErr) out.push(h('p', { class: 'aitr-err' }, popErr));
@@ -665,7 +666,7 @@
     renderPrefsBox();
   });
   // ---------- seçilen kelimenin bağlamdaki anlamı (alt şerit, translate.js kullanır) ----------
-  const ctxOn = () => { const c = cfg(); return c.ctx ?? !!keys[c.provider]; };
+  const ctxOn = () => { const c = cfg(); return c.ctx === true && !!keys[c.provider]; };
   function sameLang(lang, target) {
     const l = String(lang || '').toLowerCase().split(/[-_]/)[0], t = fold(target);
     if (!l || !t) return false;
