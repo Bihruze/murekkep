@@ -191,6 +191,9 @@ function setS(patch, opts = {}) {
 
 const bookURL = (id, rel) => `${BASE}book/${id}/` + rel.split('/').map(encodeURIComponent).join('/');
 
+// Kitaplıkta görünen biçim: dönüştürülmüş kitaplarda özgün biçim (MOBI, DOCX…), yoksa EPUB/PDF/TXT/MD.
+const fmtLabel = b => String(b.source || b.format || '').toUpperCase();
+
 function coverEl(b) {
   const src = b.format === 'pdf' ? `${BASE}pdf/${b.id}/0?h=520` : (b.cover ? bookURL(b.id, b.cover) : null);
   if (src) {
@@ -206,7 +209,7 @@ function genCover(b) {
   return h('div', { class: 'cover gen v' + v },
     h('div', { class: 'g-title' + ((b.title || '').length > 48 ? ' long' : '') }, b.title),
     h('div', { class: 'g-orn' }, ['❦', '✦', '❧'][v]),
-    h('div', { class: 'g-author' }, b.author || b.format.toUpperCase()));
+    h('div', { class: 'g-author' }, b.author || fmtLabel(b)));
 }
 
 function renderLibrary() {
@@ -226,7 +229,7 @@ function renderLibrary() {
       h('h2', {}, last.title),
       h('div', { class: 'author' }, last.author || ' '),
       h('div', { class: 'hero-bar' }, h('i', { style: `width:${pct}%` })),
-      h('div', { class: 'pct' }, `%${pct} okundu · ${last.format.toUpperCase()}`),
+      h('div', { class: 'pct' }, `%${pct} okundu · ${fmtLabel(last)}`),
       h('button', {}, 'Kaldığım yerden aç')));
     hero.onclick = () => openBook(last);
   }
@@ -251,7 +254,7 @@ function renderLibrary() {
       h('div', { class: 'cap' },
         h('div', { class: 'b-title' }, b.title),
         h('div', { class: 'b-author' }, b.author || ' '),
-        h('div', { class: 'b-meta' }, `${b.format.toUpperCase()} · ${pct >= 100 ? 'bitti' : pct ? '%' + pct : 'yeni'}`),
+        h('div', { class: 'b-meta' }, `${fmtLabel(b)} · ${pct >= 100 ? 'bitti' : pct ? '%' + pct : 'yeni'}`),
         h('div', { class: 'b-bar' }, h('i', { style: `width:${pct}%` }))));
     g.append(card);
     emit('bookcard', card, b);
@@ -335,6 +338,7 @@ async function openBook(entry) {
   const isPDF = entry.format === 'pdf';
   frame.classList.toggle('hidden', isPDF);
   pdfEl.classList.toggle('hidden', !isPDF);
+  pdfEl.classList.remove('fxl');
   frame.style.visibility = 'hidden';
   setBarTitle();
   api('update', { id: entry.id, fields: { opened: Date.now() / 1000 } });
@@ -351,9 +355,12 @@ async function openBook(entry) {
       if (entry.format === 'epub') await loadEPUB(); else await loadText();
       if (cur !== book) return;
       if (!cur.spine.length) throw new Error('Kitapta okunacak bölüm bulunamadı.');
-      const pos = entry.pos || {};
-      await showChapter(clamp(pos.idx || 0, 0, cur.spine.length - 1), { frac: pos.frac || 0 });
-      measureChars(book).catch(() => {});
+      if (cur.fxl) await openFXL();   // sabit sayfalı (çizgi roman): sayfa sayfa, PDF görünümüyle
+      else {
+        const pos = entry.pos || {};
+        await showChapter(clamp(pos.idx || 0, 0, cur.spine.length - 1), { frac: pos.frac || 0 });
+        measureChars(book).catch(() => {});
+      }
     }
     if (cur === book) emit('open', entry);
   } catch (e) {
@@ -425,10 +432,21 @@ async function loadEPUB() {
   const { opf, items, res, lang, meta } = await readOPF(cur.entry.id);
   alive(book);
   const spineEl = opf.querySelector('spine');
+  // Sabit sayfa düzeni (EPUB3 rendition:layout pre-paginated; eski Kindle/iBooks işaretleri de).
+  const metaProp = n => { const e = opf.querySelector(`metadata meta[property="${n}"]`); return e ? e.textContent.trim() : ''; };
+  const metaName = n => { const e = opf.querySelector(`metadata meta[name="${n}"]`); return e ? (e.getAttribute('content') || '').trim() : ''; };
+  const fixed = metaProp('rendition:layout') === 'pre-paginated' || metaName('fixed-layout') === 'true';
   for (const r of opf.querySelectorAll('spine > itemref')) {
     const it = items[r.getAttribute('idref')];
-    if (it && it.href) cur.spine.push({ url: res(it.href) });
+    if (!it || !it.href) continue;
+    const props = (r.getAttribute('properties') || '').split(/\s+/).concat(it.props);
+    const side = props.map(x => x.replace(/^rendition:/, '')).find(x => /^page-spread-(left|right|center)$/.test(x));
+    cur.spine.push(fixed ? { url: res(it.href), side: side ? side.slice(12) : '' } : { url: res(it.href) });
   }
+  cur.fxl = fixed ? {
+    rtl: (spineEl && spineEl.getAttribute('page-progression-direction')) === 'rtl',
+    spread: metaProp('rendition:spread') || 'auto',
+  } : null;
   // Arşiv eksik açılmışsa (bölüm dosyaları yoksa) özgün dosyadan bir kez yeniden çıkarmayı dene.
   if (cur.spine.length) {
     const probe = cur.spine[Math.min(1, cur.spine.length - 1)].url;
@@ -973,8 +991,10 @@ async function withFlip(forward, fn) {
   flipping = true;
   try {
     const wide = (cur.pdf ? pdfEl.clientWidth : frame.clientWidth) >= 1000;
-    const spread = S.twoPage && wide && !(cur.pdf && (cur.pdf.zoom > 1 || (forward && cur.pdf.page === 0)));
-    await api('flip', { forward, spread, dark: !!S.dark });
+    const spread = cur.pdf && cur.pdf.fxl ? pdfSpread(cur.pdf.page).two
+      : S.twoPage && wide && !(cur.pdf && (cur.pdf.zoom > 1 || (forward && cur.pdf.page === 0)));
+    // Sağdan sola kitapta (manga) ileri sayfa soldan açılır: yaprak ters yöne döner.
+    await api('flip', { forward: fxlRTL() ? !forward : forward, spread, dark: !!S.dark });
     await fn();
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     await api('flipGo');
@@ -1250,7 +1270,7 @@ async function runSearch(q, list) {
   const tok = ++runSearch.tok;
   list.replaceChildren(h('p', { class: 'hint' }, 'Aranıyor…'));
   if (cur.pdf) {
-    const book = cur, res = await api('pdfSearch', { id: cur.entry.id, q });
+    const book = cur, res = cur.pdf.fxl ? await fxlSearch(q) : await api('pdfSearch', { id: cur.entry.id, q });
     if (tok !== runSearch.tok || cur !== book) return;
     list.replaceChildren(h('p', { class: 'hint', style: 'margin-top:10px' },
       res.length ? `${res.length}${res.length >= 300 ? '+' : ''} sonuç` : 'Sonuç bulunamadı. (Taranmış, resim hâlindeki PDF\'lerde metin aranamaz.)'));
@@ -1313,7 +1333,8 @@ async function speakPage() {
   let text;
   if (cur.pdf) {
     const book = cur;
-    text = (await api('pdfText', { id: cur.entry.id, pages: pdfSpread(cur.pdf.page).pages })).replace(/\s+/g, ' ').trim();
+    const pages = pdfSpread(cur.pdf.page).pages;
+    text = (cur.pdf.fxl ? await fxlText(pages) : await api('pdfText', { id: cur.entry.id, pages })).replace(/\s+/g, ' ').trim();
     if (cur !== book || !cur.speaking || cur.spokenKey !== key) return;
   } else if (cur.scroll) {
     // Ekranlar bindirmeli ilerler: önceki okumanın bittiği yer hâlâ görünüyorsa oradan devam et, satır yinelenmesin.
@@ -1351,6 +1372,7 @@ async function openPDF() {
 }
 
 function pdfSpread(p) {
+  if (cur.pdf.fxl) return fxlSpread(p);
   const two = S.twoPage && pdfEl.clientWidth >= 1000 && cur.pdf.zoom === 1;
   if (!two || p === 0) return { two, pages: [p] };
   const start = p % 2 === 1 ? p : p - 1;
@@ -1358,6 +1380,7 @@ function pdfSpread(p) {
 }
 
 async function showPDF(p, quiet) {
+  if (cur.pdf.fxl) return showFXL(p, quiet);
   const pd = cur.pdf, book = cur;
   p = clamp(p, 0, pd.count - 1);
   const sp = pdfSpread(p);
@@ -1386,8 +1409,166 @@ async function showPDF(p, quiet) {
 function pdfStep(d) {
   const pd = cur.pdf, sp = pdfSpread(pd.page);
   if (d > 0) { const n = sp.pages[sp.pages.length - 1] + 1; if (n < pd.count) withFlip(true, () => showPDF(n)); else if (cur.speaking) toggleSpeak(); }
-  else if (pd.page > 0) withFlip(false, () => showPDF(pd.page - (sp.two ? 2 : 1)));
+  else if (pd.page > 0) withFlip(false, () => showPDF(pd.fxl ? pd.page - 1 : pd.page - (sp.two ? 2 : 1)));
 }
+
+// ---------- Sabit sayfa düzeni (rendition:layout pre-paginated: çizgi roman, resimli kitap) ----------
+// PDF görünümü yeniden kullanılır (cur.pdf, fxl alanıyla): her omurga öğesi bir sayfa; sayfa, kendi görünüm
+// alanı boyutunda (meta viewport) bir iframe'de dizilir ve ekrana sığacak biçimde ölçeklenir. İki sayfa kipinde
+// rendition:spread ve page-spread-left/right/center'a göre açılış; page-progression-direction="rtl" sağdan sola.
+
+async function openFXL() {
+  const f = cur.fxl, n = cur.spine.length;
+  frame.classList.add('hidden');
+  pdfEl.classList.remove('hidden');
+  pdfEl.classList.add('fxl');
+  f.sizes = new Array(n).fill(null);
+  // Açılışlar okuma sırasında: [ilk, ikinci]. Kapak ve "center" sayfalar tek başına durur.
+  const first = f.rtl ? 'right' : 'left', second = f.rtl ? 'left' : 'right';
+  const spreads = []; let open = null;
+  const close = () => { if (open) { spreads.push(open); open = null; } };
+  cur.spine.forEach((s, i) => {
+    if (s.side === 'center') { close(); spreads.push([i]); }
+    else if (s.side === first) { close(); open = [i]; }
+    else if (s.side === second) { if (open) { open.push(i); close(); } else spreads.push([i]); }
+    else if (i === 0) spreads.push([i]);
+    else if (open) { open.push(i); close(); }
+    else open = [i];
+  });
+  close();
+  f.spreads = spreads;
+  f.spreadOf = [];
+  spreads.forEach((sp, k) => sp.forEach(i => { f.spreadOf[i] = k; }));
+  cur.pdf = { count: n, page: 0, zoom: 1, tok: 0, fxl: f };
+  cur.toc = cur.toc.filter(t => t.idx >= 0).map(t => ({ ...t, pdfPage: t.idx }));
+  const pos = cur.entry.pos || {};
+  await showFXL(pos.page != null ? pos.page : (pos.idx || 0), true);
+}
+
+function fxlSpread(p) {
+  const pd = cur.pdf, f = pd.fxl, w = pdfEl.clientWidth, hgt = pdfEl.clientHeight;
+  const two = S.twoPage && w >= 1000 && pd.zoom === 1 && f.spread !== 'none' && (f.spread !== 'landscape' || w > hgt);
+  if (!two) return { two, pages: [p] };
+  return { two, pages: f.spreads[f.spreadOf[p]].slice() };
+}
+
+// Sayfanın doğal boyutu: <meta name="viewport" content="width=…, height=…">, yoksa ilk resmin/SVG'nin boyutu.
+async function fxlSize(i) {
+  const f = cur.pdf.fxl;
+  if (f.sizes[i]) return f.sizes[i];
+  let size = { w: 0, h: 0 };
+  try {
+    const src = await xhrText(cur.spine[i].url);
+    const vp = /<meta\s[^>]*name=["']viewport["'][^>]*>/i.exec(src);
+    const c = vp && /content=["']([^"']*)["']/i.exec(vp[0]);
+    if (c) {
+      const w = /width\s*=\s*([\d.]+)/i.exec(c[1]), hh = /height\s*=\s*([\d.]+)/i.exec(c[1]);
+      if (w && hh) size = { w: +w[1], h: +hh[1] };
+    }
+    if (!size.w) {
+      const d = new DOMParser().parseFromString(src, 'text/html');
+      const img = d.querySelector('img'), svg = d.querySelector('svg');
+      if (img && +img.getAttribute('width') && +img.getAttribute('height')) size = { w: +img.getAttribute('width'), h: +img.getAttribute('height') };
+      else if (img && img.getAttribute('src')) {
+        const im = new Image(); im.src = new URL(img.getAttribute('src'), cur.spine[i].url).href;
+        await im.decode().catch(() => {});
+        if (im.naturalWidth) size = { w: im.naturalWidth, h: im.naturalHeight };
+      } else if (svg) {
+        const vb = (svg.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
+        if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) size = { w: vb[2], h: vb[3] };
+      }
+    }
+  } catch (e) { log('fxl: ' + e.message); }
+  if (!size.w || !size.h) size = { w: 1200, h: 1700 };   // bilinmiyor: dikey bir sayfa varsay
+  f.sizes[i] = size;
+  return size;
+}
+
+// Bir sayfayı (ölçekli iframe) hazırlar; yüklenince çözülür. Betik çalışmaz (sandbox), bağlantı/seçim yok.
+function fxlPage(i, size, scale) {
+  const box = h('div', { class: 'fxl-page' });
+  box.style.width = Math.round(size.w * scale) + 'px';
+  box.style.height = Math.round(size.h * scale) + 'px';
+  const fr = document.createElement('iframe');
+  fr.setAttribute('sandbox', 'allow-same-origin');
+  fr.setAttribute('scrolling', 'no');
+  fr.tabIndex = -1;
+  fr.title = `Sayfa ${i + 1}`;
+  fr.style.width = size.w + 'px';
+  fr.style.height = size.h + 'px';
+  fr.style.transform = `scale(${scale})`;
+  box.append(fr);
+  const ready = new Promise(res => {
+    const t = setTimeout(res, 4000);
+    fr.onload = () => {
+      try {
+        const d = fr.contentDocument;
+        const st = d.createElementNS(XHTML, 'style');
+        st.textContent = 'html,body{overflow:hidden!important;margin:0!important}';
+        (d.head || d.documentElement).appendChild(st);
+        Promise.all([...d.images].map(im => im.decode().catch(() => {}))).then(() => { clearTimeout(t); res(); });
+      } catch (e) { clearTimeout(t); res(); }
+    };
+  });
+  fr.src = cur.spine[i].url;
+  return { box, ready };
+}
+
+async function showFXL(p, quiet) {
+  const pd = cur.pdf, f = pd.fxl, book = cur;
+  p = clamp(p, 0, pd.count - 1);
+  const sp = fxlSpread(p);
+  pd.page = sp.pages[0];
+  const tok = ++pd.tok;
+  const sizes = await Promise.all(sp.pages.map(fxlSize));
+  if (cur !== book || tok !== pd.tok) return;
+  const W = pdfEl.clientWidth, H = pdfEl.clientHeight, k = sp.pages.length;
+  // Açılışta iki sayfa aynı yükseklikte, birbirine bitişik; tek sayfa ekrana sığar.
+  const hMax = Math.max(...sizes.map(s => s.h));
+  const pages = sp.pages.map((n, j) => {
+    const s = sizes[j], fit = Math.min((W / (sp.two ? 2 : 1)) / s.w, H / (k > 1 ? hMax : s.h));
+    return fxlPage(n, s, fit * pd.zoom);
+  });
+  // Yeni sayfalar görünmez bir katmanda yüklenir; hazır olunca eskilerin yerine geçer (çevirme boş sayfa göstermesin).
+  const stage = h('div', { class: 'fxl-stage' }, ...pages.map(x => x.box));
+  stage.classList.add('loading');
+  pdfEl.append(stage);
+  await Promise.all(pages.map(x => x.ready));
+  if (cur !== book || tok !== pd.tok) { stage.remove(); return; }
+  stage.classList.remove('loading');
+  pdfEl.classList.toggle('two', sp.two);
+  pdfEl.classList.toggle('rtl', f.rtl);
+  pdfEl.classList.toggle('zoomed', pd.zoom > 1);
+  reader.classList.toggle('spread', sp.two && sp.pages.length === 2);
+  pdfEl.replaceChildren(stage);
+  pdfEl.scrollTop = 0;
+  if (!quiet) doFlash();
+  updateStatus();
+  savePos();
+  if (cur.speaking) speakPage();
+  emit('page');
+}
+
+// Sabit sayfa kitabında metin (sesli okuma) ve arama: sayfaların XHTML'inden.
+async function fxlText(pages) {
+  const out = [];
+  for (const n of pages) {
+    try { out.push(new DOMParser().parseFromString(await xhrText(cur.spine[n].url), 'text/html').body.textContent); } catch (e) { /* yok say */ }
+  }
+  return out.join(' ');
+}
+async function fxlSearch(q) {
+  const tr = searchTR(), ql = fold(q, tr), res = [];
+  for (let i = 0; i < cur.spine.length && res.length < 300; i++) {
+    const t = (await fxlText([i])).replace(/\s+/g, ' ').trim(), tl = fold(t, tr);
+    if (tl.length !== t.length) continue;
+    for (let at = tl.indexOf(ql); at >= 0 && res.length < 300; at = tl.indexOf(ql, at + ql.length)) {
+      res.push({ page: i, hit: t.slice(at, at + q.length), text: t.slice(Math.max(0, at - 40), at + q.length + 60) });
+    }
+  }
+  return res;
+}
+const fxlRTL = () => !!(cur && cur.pdf && cur.pdf.fxl && cur.pdf.fxl.rtl);
 
 // ---------- Paneller ----------
 
@@ -1529,13 +1710,16 @@ function renderPrefs() {
       btn(v.name + (v.quality >= 2 ? ' ★' : ''), S.voice ? S.voice === v.id : i === 0, () => setS({ voice: v.id })))),
     h('h2', { style: 'margin-top:26px' }, 'Sayfa düzeni'),
     row('Okuma biçimi', btn('Sayfa sayfa', S.flow !== 'scroll', () => setS({ flow: 'paged' })), btn('Kaydırarak', S.flow === 'scroll', () => setS({ flow: 'scroll' }))),
-    cur && cur.pdf ? h('p', { class: 'hint', style: 'margin-top:-8px;border:0;padding:0' }, 'PDF kitaplar her zaman sayfa sayfa gösterilir.') : '',
-    row('Yazı boyutu', stepper('fontSize', 1, 12, 40)),
-    row('Yazı tipi', Object.entries(FONTS).map(([k, v]) => btn(v[0], fontKey() === k, () => setS({ font: k })))),
-    row('Satır aralığı', stepper('lineHeight', 0.05, 1.2, 2.2, v => v.toFixed(2))),
-    row('Sütun genişliği', stepper('width', 2, 22, 50)),
-    row('Düzen', toggle('twoPage', 'İki sayfa (geniş pencerede)'), toggle('justify', 'İki yana yasla'),
-      btn('Türkçe heceleme', S.hyphen, () => { setS({ hyphen: !S.hyphen }); if (cur && !cur.pdf) showChapter(cur.idx, { frac: fracNow() }); })),
+    cur && cur.pdf ? h('p', { class: 'hint', style: 'margin-top:-8px;border:0;padding:0' }, cur.pdf.fxl
+      ? 'Sabit sayfalı kitaplar (çizgi roman, resimli kitap) her zaman sayfa sayfa gösterilir; yazı ayarları bu kitaplara uygulanmaz. ⌘+ / ⌘− yakınlaştırır.'
+      : 'PDF kitaplar her zaman sayfa sayfa gösterilir.') : '',
+    ...(cur && cur.pdf && cur.pdf.fxl ? [row('Düzen', toggle('twoPage', 'İki sayfa (geniş pencerede)'))] : [
+      row('Yazı boyutu', stepper('fontSize', 1, 12, 40)),
+      row('Yazı tipi', Object.entries(FONTS).map(([k, v]) => btn(v[0], fontKey() === k, () => setS({ font: k })))),
+      row('Satır aralığı', stepper('lineHeight', 0.05, 1.2, 2.2, v => v.toFixed(2))),
+      row('Sütun genişliği', stepper('width', 2, 22, 50)),
+      row('Düzen', toggle('twoPage', 'İki sayfa (geniş pencerede)'), toggle('justify', 'İki yana yasla'),
+        btn('Türkçe heceleme', S.hyphen, () => { setS({ hyphen: !S.hyphen }); if (cur && !cur.pdf) showChapter(cur.idx, { frac: fracNow() }); }))]),
     h('div', { class: 'hint' },
       kb('→ / Boşluk'), ' sonraki sayfa · ', kb('←'), ' önceki', h('br'),
       kb('⌘+ / ⌘−'), ' yazı boyutu · ', kb('⌘T'), ' içindekiler', h('br'),
@@ -1603,8 +1787,9 @@ function onKey(e) {
   if (e.altKey) return;
   const zoomed = cur.pdf && cur.pdf.zoom > 1;
   let used = true;
-  if (k === 'ArrowRight' || k === 'PageDown' || (k === ' ' && !e.shiftKey) || (k === 'ArrowDown' && !zoomed)) next();
-  else if (k === 'ArrowLeft' || k === 'PageUp' || (k === ' ' && e.shiftKey) || (k === 'ArrowUp' && !zoomed)) prev();
+  const rtl = fxlRTL(), fwdKey = rtl ? 'ArrowLeft' : 'ArrowRight', backKey = rtl ? 'ArrowRight' : 'ArrowLeft';   // manga: ← ileri
+  if (k === fwdKey || k === 'PageDown' || (k === ' ' && !e.shiftKey) || (k === 'ArrowDown' && !zoomed)) next();
+  else if (k === backKey || k === 'PageUp' || (k === ' ' && e.shiftKey) || (k === 'ArrowUp' && !zoomed)) prev();
   else if (k === 'Home') { if (cur.pdf) showPDF(0); else gotoPage(0); }
   else if (k === 'End') { if (cur.pdf) showPDF(cur.pdf.count - 1); else gotoPage(cur.pages - 1); }
   else if (k === 'Escape') {
@@ -1619,8 +1804,9 @@ function pageClick(x, width) {
   if (panelOpen()) { closePanels(); reader.classList.remove('bar'); return; }
   const r = x / width;
   if (cur && cur.scroll) { if (r >= 0.3 && r <= 0.7) reader.classList.toggle('bar'); return; }   // kaydırma modunda kenarlar sayfa çevirmez
-  if (r < 0.3) prev();
-  else if (r > 0.7) next();
+  const rtl = fxlRTL();   // sağdan sola kitapta sol kenar ileri çevirir
+  if (r < 0.3) { if (rtl) next(); else prev(); }
+  else if (r > 0.7) { if (rtl) prev(); else next(); }
   else reader.classList.toggle('bar');
 }
 
@@ -1693,7 +1879,8 @@ function onWheel(e) {
   e.preventDefault();
   const now = Date.now(), gap = now - wheelLast;
   wheelLast = now;
-  const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+  const horiz = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+  const d = (horiz ? e.deltaX : e.deltaY) * (horiz && fxlRTL() ? -1 : 1);   // manga: yatay kaydırma ters yön
   if (gap < 160 || Math.abs(d) < 4) return;   // bir kaydırma hareketi = tek sayfa
   if (d > 0) next(); else prev();
 }
@@ -1744,6 +1931,17 @@ if (!IS_MAC) for (const el of document.querySelectorAll('[title]')) el.title = k
 document.addEventListener('mousemove', e => { if (cur) onHover(e.clientY); });
 pdfEl.addEventListener('click', e => pageClick(e.clientX, pdfEl.clientWidth));
 pdfEl.addEventListener('wheel', onWheel, { passive: false });
+// Dokunmatik ekranda sabit sayfa kitabı: yatay kaydırma sayfa çevirir (sağdan sola kitapta ters yön).
+let swipe = null;
+pdfEl.addEventListener('pointerdown', e => { swipe = cur && cur.pdf && cur.pdf.fxl && e.pointerType === 'touch' && cur.pdf.zoom === 1 ? { x: e.clientX, y: e.clientY } : null; });
+pdfEl.addEventListener('pointerup', e => {
+  if (!swipe) return;
+  const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+  swipe = null;
+  if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  pdfEl.addEventListener('click', ev => { ev.stopImmediatePropagation(); }, { capture: true, once: true });   // kaydırma tıklama sayılmasın
+  if ((dx < 0) !== fxlRTL()) next(); else prev();
+});
 $('#btn-open').addEventListener('click', () => api('pick'));
 $('#btn-lib').addEventListener('click', showLibrary);
 $('#btn-toc').addEventListener('click', () => togglePanel('#toc'));

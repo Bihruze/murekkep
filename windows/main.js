@@ -27,7 +27,7 @@ function bookArgs(list, cwd = process.cwd()) {
     if (/^file:\/\//i.test(p)) { try { p = fileURLToPath(p); } catch { continue; } }
     // Göreli yol ikinci örneğin çalışma klasörüne göredir (ör. başka klasördeki bir komut isteminden "Murekkep kitap.epub").
     const f = path.resolve(cwd || process.cwd(), p);
-    if (BOOK_EXTS.has(path.extname(f).toLowerCase()) && fs.existsSync(f)) out.push(f);
+    if ((BOOK_EXTS.has(path.extname(f).toLowerCase()) || require('./handlers/_convert').handles(f)) && fs.existsSync(f)) out.push(f);
   }
   return out;
 }
@@ -124,12 +124,13 @@ const ctx = {
     if (win && !testing) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
   },
 
-  /** Kitap seçme penceresi (çoklu seçim, epub/pdf/txt/md); seçilenleri açar. */
+  /** Kitap seçme penceresi (çoklu seçim, epub/pdf/txt/md ve dönüştürülen biçimler); seçilenleri açar. */
   async openDocument() {
     const r = await dialog.showOpenDialog(win, {
       properties: ['openFile', 'multiSelections'],
       // Mac'te UTType("txt"/"md") .text ve .markdown'ı da kapsar; Windows süzgeci yalnızca yazılan uzantıları gösterir.
-      filters: [{ name: 'Kitaplar', extensions: ['epub', 'pdf', 'txt', 'text', 'md', 'markdown'] }],
+      // MOBI/AZW3, FB2, DOCX, ODT, RTF, HTML, CBZ… dönüştürücülerin listesinden (handlers/_convert.js).
+      filters: [{ name: 'Kitaplar', extensions: ['epub', 'pdf', 'txt', 'text', 'md', 'markdown', ...require('./handlers/_convert').pickerExts()] }],
     });
     if (!r.canceled && r.filePaths.length) await ctx.openFiles(r.filePaths);
   },

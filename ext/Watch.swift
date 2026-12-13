@@ -220,7 +220,7 @@ enum WatchExt {
                         if en.level > maxDepth || partialExts.contains(ext) || bookExts.contains(ext) || url.path == skipDir { en.skipDescendants() }
                         continue
                     }
-                    guard v?.isRegularFile == true, bookExts.contains(ext) else { continue }
+                    guard v?.isRegularFile == true, bookExts.contains(ext) || Converters.watchable(url) else { continue }
                     let path = url.path
                     present.insert(path)
                     let size = v?.fileSize ?? 0

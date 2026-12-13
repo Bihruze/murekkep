@@ -1,6 +1,6 @@
 # Mürekkep — özellik (eklenti) geliştirme kılavuzu
 
-Mürekkep, e-ink görünümlü bir macOS kitap okuyucudur (EPUB, PDF, TXT, MD). Kullanıcı Türkçe konuşur; tüm arayüz metinleri Türkçedir.
+Mürekkep, e-ink görünümlü bir macOS kitap okuyucudur (EPUB, PDF, TXT, MD; MOBI/AZW3, FB2, DOCX, ODT, RTF, HTML/HTMLZ ve CBZ/CBT içe aktarılırken EPUB'a dönüştürülür). Kullanıcı Türkçe konuşur; tüm arayüz metinleri Türkçedir.
 
 ## Yapı
 
@@ -8,10 +8,15 @@ Mürekkep, e-ink görünümlü bir macOS kitap okuyucudur (EPUB, PDF, TXT, MD). 
 - `ext/Registry.swift` + `ext/<Ad>.swift` — özelliklerin Swift tarafı (her özellik kendi dosyasında).
 - `web/index.html`, `web/app.css`, `web/app.js` — çekirdek arayüz (kitap rafı + okuyucu).
 - `web/features/<ad>.js` ve `.css` — özelliklerin arayüz tarafı; `index.html` hepsini `app.js`'ten sonra yükler.
+- `convert/*.js` — EPUB dışı biçimlerin saf JavaScript dönüştürücüleri (sözleşme: `convert/README.md`); Mac'te `ext/Convert.swift` bunları içe aktarma kuyruğunda JavaScriptCore'da çalıştırır, `build.sh` `Contents/Resources/convert`'e kopyalar (testler hariç).
 - `build.sh [hedef]` — `Mürekkep.app` üretir. Xcode yok; yalnızca `swiftc` (Command Line Tools).
 - Veri: `~/Library/Application Support/Murekkep` (testte `MUREKKEP_HOME` ile başka klasöre alınır).
 
 Okuyucu şöyle çalışır: kabuk sayfa (`index.html`) içinde bir `<iframe id="frame">` vardır; EPUB/TXT bölümü oraya yüklenir, `layout()` iframe belgesine `#ink-style` adında bir `<style>` yazar ve gövdeyi CSS sütunlarıyla sayfalara böler; sayfa değişimi `body` üzerinde `translateX` ile yapılır (`cur.offset`, `cur.vw`, `cur.page`, `cur.pages`). Kitap belgelerinde CSP betik çalıştırmayı engeller, ama kabuk sayfadan iframe DOM'una erişim ve olay dinleme serbesttir. Bölüm belgeleri XHTML olabilir: iframe içinde `innerHTML` kullanma, DOM API'siyle (`createElementNS('http://www.w3.org/1999/xhtml', ...)`) kur. PDF sayfaları `#pdf` içinde `<img>` olarak gösterilir (`cur.pdf = {count, page, zoom}`).
+
+**Sabit sayfa düzeni** (`rendition:layout` = `pre-paginated`, ya da eski `<meta name="fixed-layout" content="true">`; çizgi romanlar, resimli kitaplar): `loadEPUB` bunu görünce (`cur.fxl = {rtl, spread}`) kitap PDF görünümüyle açılır: `cur.pdf = {count, page, zoom, tok, fxl}` — her omurga öğesi bir sayfadır (`cur.pdf.page` = omurga sırası), `#pdf.fxl` içinde sayfanın `meta viewport` boyutunda, betiksiz (`sandbox`) bir iframe'de dizilip ekrana sığacak biçimde ölçeklenir (sütun yok). İki sayfa kipinde `rendition:spread` (`none` → hep tek; `landscape` → yalnızca yatay pencerede) ve `page-spread-left/right/center` dikkate alınır; ilk sayfa (kapak) tek durur. `page-progression-direction="rtl"`: açılış sağdan sola dizilir, ← / sol kenar tıklaması / yatay kaydırma ileri çevirir, kâğıt çevirme yaprağı ters yönde döner. Sayfa numarası, ilerleme, yer imi (`{page}`), konum (`pos.page`) PDF'teki gibidir; `⌘+/⌘−` yakınlaştırır; yazı ayarları gizlenir. Eklentiler `cur.pdf` doluyken metin özelliklerini kapatır (PDF ile aynı); `cur.pdf.fxl` ile sabit sayfa kitabı ayırt edilir. Arama ve sesli okuma sayfaların XHTML metnini kullanır. Akışkan EPUB davranışı değişmez.
+
+**Dönüştürülmüş kitaplar**: kayıtta `format: "epub"` ve `source: "MOBI" | "AZW3" | "FB2" | "DOCX" | "ODT" | "RTF" | "HTML" | "HTMLZ" | "CBZ" | "CBT" …` bulunur; kitaplık kartı `source || format` gösterir (`fmtLabel`). `reextract` (Repair) bu kitaplarda çalışmaz (özgün dosya EPUB arşivi değil).
 
 Türkçe heceleme açıkken metin düğümlerinde görünmez tire (U+00AD) bulunur; metni okurken `App.clean(s)` ile temizle.
 
@@ -36,7 +41,7 @@ Olaylar — `App.on(ad, fn)`:
 | `native` | `(msg)` | Swift'ten gelen, çekirdeğin tanımadığı mesaj (`delegate.toJS(["type": ...])`) |
 
 Durum (salt okunur getter'lar): `App.S` (ayarlar), `App.cur` (açık kitap ya da `null`), `App.books`, `App.colors` (`{paper, ink, mid}`).
-`App.cur` alanları: `entry` (kitaplık kaydı: `id, format, title, author, progress, pos, marks, hl, ...`), `spine`, `toc`, `idx`, `page`, `pages`, `vw`, `offset`, `padH`, `nodes` (bölümün metin düğümleri), `lang`, `pdf`.
+`App.cur` alanları: `entry` (kitaplık kaydı: `id, format, source?, title, author, progress, pos, marks, hl, ...`), `spine`, `toc`, `idx`, `page`, `pages`, `vw`, `offset`, `padH`, `nodes` (bölümün metin düğümleri), `lang`, `pdf`.
 
 İşlevler:
 - `App.api(komut, {..})` → Promise; Swift köprüsü. Çekirdek komutları: `state, update {id, fields}, settings, kvGet, kvSet, external {url}, log {msg}` vb.
@@ -85,4 +90,5 @@ MUREKKEP_HOME="$HOME_DIR" "$OUT/Mürekkep.app/Contents/MacOS/Murekkep" \
 - JS'ten `App.api('log', {msg})` → stdout'ta `JS: ...`.
 - PNG'yi görüntüleyerek tasarımı kendin doğrula. Yerel katmanlar (sayfa çevirme animasyonu gibi) PNG'de görünmez; testlerde `App.setS({turn:'none'})` kullan.
 - Test penceresi kullanıcının ekranında kısa süre görünür; gereksiz yere çok sayıda çalıştırma yapma, her çalıştırma 5 saniyeyi geçmesin.
+- Dönüştürücüler: `node convert/test/run.js <çıktı> dosya…` (MOBI/AZW3/FB2), `node convert/test/run-docs.js` (CBZ/DOCX/ODT/HTML/RTF örneklerini üretip doğrular), `node convert/test/dispatch.js` (biçim seçimi: zip kaplarında iç işaret dosyaları, EPUB/PDF asla dönüştürücüye girmez). Uygulamada: `--open kitap.mobi` (ya da .fb2, .docx, .cbz…) — dönüştürücü günlüğü test modunda stdout'a `convert: …` olarak düşer.
 - Test için kendi EPUB / TXT / PDF dosyalarını kullan; kullanıcı kitaplığına değil, ayrı bir `MUREKKEP_HOME` klasörüne aktar.

@@ -7,6 +7,7 @@ enum RepairExt {
         Ext.handlers["reextract"] = { app, body, reply in
             guard let id = body["id"] as? String, isValidId(id), let i = app.store.index(id),
                   app.store.books[i]["format"] as? String == "epub",
+                  app.store.books[i]["source"] == nil,   // dönüştürülmüş kitap: özgün dosya zip/EPUB değil
                   let path = app.store.books[i]["path"] as? String, fm.fileExists(atPath: path) else { reply(false, nil); return }
             let content = booksDir.appendingPathComponent(id).appendingPathComponent("content")
             importQueue.async {

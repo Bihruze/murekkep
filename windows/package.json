@@ -2,7 +2,7 @@
   "name": "murekkep",
   "productName": "Mürekkep",
   "version": "1.0.4",
-  "description": "E-ink görünümlü kitap okuyucu (EPUB, PDF, TXT, MD) — Windows sürümü",
+  "description": "E-ink görünümlü kitap okuyucu (EPUB, PDF, TXT, MD, MOBI/AZW3, FB2, DOCX, ODT, RTF, HTML, CBZ) — Windows sürümü",
   "license": "MIT",
   "desktopName": "murekkep.desktop",
   "main": "main.js",
@@ -60,6 +60,15 @@
         ]
       },
       {
+        "from": "../convert",
+        "to": "convert",
+        "filter": [
+          "*.js",
+          "!test/**",
+          "!**/.DS_Store"
+        ]
+      },
+      {
         "from": "resources",
         "to": ".",
         "filter": [
@@ -91,6 +100,84 @@
         "ext": "md",
         "name": "Murekkep.MD",
         "description": "Markdown belgesi",
+        "role": "Viewer"
+      },
+      {
+        "ext": "mobi",
+        "name": "Murekkep.MOBI",
+        "description": "Kindle (MOBI) kitabı",
+        "role": "Viewer"
+      },
+      {
+        "ext": "azw3",
+        "name": "Murekkep.AZW3",
+        "description": "Kindle (AZW3) kitabı",
+        "role": "Viewer"
+      },
+      {
+        "ext": "azw",
+        "name": "Murekkep.AZW",
+        "description": "Kindle (AZW) kitabı",
+        "role": "Viewer"
+      },
+      {
+        "ext": "prc",
+        "name": "Murekkep.PRC",
+        "description": "Mobipocket kitabı",
+        "role": "Viewer"
+      },
+      {
+        "ext": "fb2",
+        "name": "Murekkep.FB2",
+        "description": "FictionBook kitabı",
+        "role": "Viewer"
+      },
+      {
+        "ext": "fbz",
+        "name": "Murekkep.FBZ",
+        "description": "Sıkıştırılmış FictionBook kitabı",
+        "role": "Viewer"
+      },
+      {
+        "ext": "cbz",
+        "name": "Murekkep.CBZ",
+        "description": "Çizgi roman (CBZ)",
+        "role": "Viewer"
+      },
+      {
+        "ext": "cbt",
+        "name": "Murekkep.CBT",
+        "description": "Çizgi roman (CBT)",
+        "role": "Viewer"
+      },
+      {
+        "ext": "docx",
+        "name": "Murekkep.DOCX",
+        "description": "Word belgesi",
+        "role": "Viewer"
+      },
+      {
+        "ext": "odt",
+        "name": "Murekkep.ODT",
+        "description": "OpenDocument metni",
+        "role": "Viewer"
+      },
+      {
+        "ext": "fodt",
+        "name": "Murekkep.FODT",
+        "description": "OpenDocument metni (düz XML)",
+        "role": "Viewer"
+      },
+      {
+        "ext": "rtf",
+        "name": "Murekkep.RTF",
+        "description": "Zengin metin (RTF)",
+        "role": "Viewer"
+      },
+      {
+        "ext": "htmlz",
+        "name": "Murekkep.HTMLZ",
+        "description": "HTMLZ kitabı",
         "role": "Viewer"
       }
     ],
@@ -141,10 +228,22 @@
         "application/pdf",
         "text/plain",
         "text/markdown",
-        "text/x-markdown"
+        "text/x-markdown",
+        "application/x-mobipocket-ebook",
+        "application/vnd.amazon.mobi8-ebook",
+        "application/x-fictionbook+xml",
+        "application/x-zip-compressed-fb2",
+        "application/vnd.comicbook+zip",
+        "application/x-cbz",
+        "application/x-cbt",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.oasis.opendocument.text",
+        "application/rtf",
+        "text/rtf",
+        "application/xhtml+xml"
       ],
       "synopsis": "E-ink style e-book reader",
-      "description": "E-ink style e-book reader for EPUB, PDF, TXT and Markdown",
+      "description": "E-ink style e-book reader for EPUB, PDF, TXT, Markdown, MOBI/AZW3, FB2, DOCX, ODT, RTF, HTML and CBZ comics",
       "maintainer": "Bihruze <98262967+Bihruze@users.noreply.github.com>",
       "vendor": "Bihruze",
       "desktop": {
@@ -152,8 +251,8 @@
           "Name": "Mürekkep",
           "GenericName": "E-book Reader",
           "GenericName[tr]": "Kitap Okuyucu",
-          "Comment[tr]": "E-ink görünümlü kitap okuyucu (EPUB, PDF, TXT, Markdown)",
-          "Keywords": "ebook;e-book;epub;pdf;reader;e-ink;kitap;okuyucu;",
+          "Comment[tr]": "E-ink görünümlü kitap okuyucu (EPUB, PDF, MOBI, FB2, DOCX, çizgi roman…)",
+          "Keywords": "ebook;e-book;epub;pdf;mobi;azw3;fb2;cbz;comic;reader;e-ink;kitap;okuyucu;",
           "StartupWMClass": "murekkep"
         }
       },

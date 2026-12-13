@@ -265,7 +265,7 @@ module.exports = (reg, ctx) => {
             if (!complete) return;
             continue;
           }
-          if (!ent.isFile() || !bookExts.has(ext)) continue;
+          if (!ent.isFile() || !(bookExts.has(ext) || require('./_convert').watchable(ent.name))) continue;
           let st;
           try { st = await fs.promises.stat(full); } catch { continue; }
           present.add(full);

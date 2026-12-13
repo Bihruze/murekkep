@@ -369,8 +369,15 @@ async function importBook(file, ctx) {
   file = path.resolve(file);
   const base = path.basename(file);
   const ext = path.extname(file).slice(1).toLowerCase();
-  const format = { epub: 'epub', pdf: 'pdf', txt: 'txt', text: 'txt', md: 'md', markdown: 'md' }[ext];
-  if (!format) throw new ImportError(`Bu dosya türü desteklenmiyor: .${ext} (EPUB, PDF, TXT, MD açılır)`);
+  const conv = require('./_convert');
+  let format = { epub: 'epub', pdf: 'pdf', txt: 'txt', text: 'txt', md: 'md', markdown: 'md' }[ext];
+  if (!format && conv.handles(file)) format = 'convert';   // MOBI, FB2, DOCX…: EPUB ağacına çevrilir, rafa EPUB olarak girer
+  if (!format) throw new ImportError(`Bu dosya türü desteklenmiyor: .${ext} (EPUB, PDF, TXT, MD, MOBI/AZW3, FB2, DOCX, ODT, RTF, HTML, CBZ açılır)`);
+  if (format === 'convert') {
+    let size = 0;
+    try { size = (await fsp.stat(file)).size; } catch {}
+    if (size > conv.MAX_INPUT) throw new ImportError(`Dosya dönüştürmek için çok büyük (en çok ${conv.MAX_INPUT >> 20} MB): ${base}`);
+  }
 
   let id, textBuf = null;
   try {
@@ -395,10 +402,17 @@ async function importBook(file, ctx) {
 
   await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
   const content = path.join(dir, 'content');
-  let meta = { title: null, author: null };
+  let meta = { title: null, author: null }, source = null;
   try {
     await fsp.mkdir(content, { recursive: true });
-    if (format === 'epub') {
+    if (format === 'convert') {
+      let r;
+      try { r = await conv.convertFile(file, content, { log: ctx.testing ? m => console.log('convert:', m) : null }); } catch (e) {
+        throw new ImportError(String((e && e.message) || e));
+      }
+      meta = { title: r.title || null, author: r.author || null };
+      source = r.source;
+    } else if (format === 'epub') {
       await extractBook(file, content);
       if (!exists(path.join(content, 'META-INF', 'container.xml'))) {
         throw new ImportError(`Geçerli bir EPUB değil (ya da DRM korumalı): ${base}`);
@@ -427,12 +441,13 @@ async function importBook(file, ctx) {
   }
 
   const entry = {
-    id, format,
+    id, format: format === 'convert' ? 'epub' : format,
     title: meta.title != null ? meta.title : path.basename(file, path.extname(file)),
     author: meta.author != null ? meta.author : '',
     path: file,
     added: now, opened: now, progress: 0,
   };
+  if (source) entry.source = source;   // özgün biçim ("MOBI", "DOCX"…): kitaplık kartında gösterilir
   const i = store.index(id);
   if (i >= 0) store.books[i] = entry; else store.books.push(entry);
   store.save();
@@ -456,6 +471,7 @@ module.exports = (reg, ctx) => {
     if (typeof id !== 'string' || !ctx.isValidId(id)) return false;
     const i = ctx.store.index(id);
     if (i < 0) return false;
+    if (ctx.store.books[i].source) return false;   // dönüştürülmüş kitap: özgün dosya bir EPUB arşivi değil
     const p = ctx.store.books[i].path;
     if (typeof p !== 'string' || !exists(p)) return false;
     return serial(async () => {

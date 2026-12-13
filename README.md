@@ -44,7 +44,7 @@ Mürekkep now opens normally. You only need to do this once.
 
 1. Download the [installer](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Setup-x64.exe) and run it.
 2. If Windows shows *"Windows protected your PC"*, click **More info** → **Run anyway**.
-3. Mürekkep is installed for your user account (no administrator rights needed) and appears in the Start menu. EPUB, PDF, TXT and MD files open with it.
+3. Mürekkep is installed for your user account (no administrator rights needed) and appears in the Start menu. EPUB, PDF, TXT, MD, MOBI/AZW3, FB2, DOCX, ODT, RTF, HTMLZ and CBZ/CBT files open with it.
 
 Prefer not to install anything? The [portable version](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Portable-x64.exe) runs directly from any folder.
 
@@ -58,7 +58,7 @@ Download [murekkep_amd64.deb](https://github.com/Bihruze/murekkep/releases/lates
 sudo apt install ./murekkep_amd64.deb
 ```
 
-Mürekkep appears in your applications menu, and EPUB, PDF, TXT and MD files offer it under **Open With**. Remove it with `sudo apt remove murekkep`. The .deb does not add an update source: install a newer .deb the same way to update.
+Mürekkep appears in your applications menu, and e-book files (EPUB, PDF, TXT, MD, MOBI, AZW3, FB2, DOCX, ODT, RTF, CBZ…) offer it under **Open With**. Remove it with `sudo apt remove murekkep`. The .deb does not add an update source: install a newer .deb the same way to update.
 
 **Any distribution (AppImage)**
 
@@ -74,12 +74,15 @@ More details (sandbox, data folder, building): [windows/LINUX.md](windows/LINUX.
 
 ### First steps
 
-Drag a book (EPUB, PDF, TXT or Markdown) onto the window, or click **Kitap Ekle…** (*Add book*). Select a word to see its meaning, and click **Aa** for reading settings.
+Drag a book (any of the formats below) onto the window, or click **Kitap Ekle…** (*Add book*). Select a word to see its meaning, and click **Aa** for reading settings.
 
 ## Features
 
 **Reading**
 - EPUB, PDF, TXT and Markdown
+- Also opens Kindle MOBI / AZW3 / AZW / PRC (DRM-free only), FictionBook FB2 / FB2.ZIP / FBZ, Word DOCX, OpenDocument ODT / FODT, RTF, HTML / XHTML / HTMLZ, and comics CBZ / CBT. These are converted to EPUB on import, on your computer; the library card keeps the original format label (e.g. "MOBI", "DOCX")
+- Not supported: DRM-protected books (Kindle, Adobe), KFX, old Word .doc, and RAR / 7-Zip comics (CBR / CB7); Mürekkep tells you why and how to convert them
+- Fixed-layout books and comics (EPUB `pre-paginated`, CBZ): one page per screen, scaled to fit, real two-page spreads, right-to-left page order for manga
 - Single or two-page spread (with a book gutter), paper-curl page turns, optional e-ink flash
 - Continuous scroll mode
 - 8 typefaces (including bundled Literata and Atkinson Hyperlegible), font size, line spacing, column width, justification, hyphenation

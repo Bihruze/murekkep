@@ -14,6 +14,7 @@ Electron Mac'te de çalıştığı için geliştirme ve test bu Mac'te yapılır
 | `lib/menu.js` | Uygulama menüsü | `buildMenu()` |
 | `handlers/core.js` | Çekirdek komutlar (aşağıdaki liste) + Araçlar menü öğeleri | `userContentController` switch'inin bir kısmı |
 | `handlers/<modül>.js` | Diğer ajanların modülleri | `ext/*.swift` ve switch'in geri kalanı |
+| `handlers/_convert.js` | Biçim dönüştürücüleri (MOBI/AZW3, FB2, CBZ/CBT, DOCX, ODT, HTML/HTMLZ, RTF): `../convert/*.js` bir `worker_threads` iş parçacığında çalışır (60 sn sınırı, aşılırsa `terminate`), `input.unzip` ana süreçte yauzl ile bellekte (en çok 1 GB açılmış veri, 20.000 dosya, adlar NFC); sonuç ağacı `content/`'e yazılır. `import.js`, `watch.js` ve `main.js` (`bookArgs`, seçme penceresi süzgeci) kullanır | `ext/Convert.swift` |
 
 ## Köprü (web kodu ↔ yerel)
 
@@ -79,7 +80,7 @@ Kurallar:
 
 | Kanca | İmza | Varsayılan | Kim yazar |
 |---|---|---|---|
-| `importBook` | `async (dosyaYolu, ctx) → kayıt` — Swift `importBook(url, store)`'un birebiri: SHA-256'nın ilk 8 baytı (16 hex) kimlik, aynı kitap varsa `opened` güncellenip mevcut kayıt döner, EPUB `content/`'e açılır (`META-INF/container.xml` şartı), PDF `book.pdf` olarak kopyalanır, TXT/MD `content/c0000.html…` + `book.json` ({spine}) üretilir; kayıt `{id, format, title, author:'', path, added, opened, progress:0}`; `store.save()`. Kullanıcı hatası: `throw new ctx.ImportError('…')` | "İçe aktarma henüz hazır değil" hatası | içe aktarma modülü |
+| `importBook` | `async (dosyaYolu, ctx) → kayıt` — Swift `importBook(url, store)`'un birebiri: SHA-256'nın ilk 8 baytı (16 hex) kimlik, aynı kitap varsa `opened` güncellenip mevcut kayıt döner, EPUB `content/`'e açılır (`META-INF/container.xml` şartı), PDF `book.pdf` olarak kopyalanır, TXT/MD `content/c0000.html…` + `book.json` ({spine}) üretilir; diğer biçimler (`_convert.js` `handles`) EPUB ağacına dönüştürülüp `content/`'e yazılır ve kayıt `format:'epub', source:'MOBI'…` olur (en çok 512 MB; hata iletileri dönüştürücünün Türkçe iletisi); kayıt `{id, format, title, author:'', path, added, opened, progress:0}`; `store.save()`. Kullanıcı hatası: `throw new ctx.ImportError('…')` | "İçe aktarma henüz hazır değil" hatası | içe aktarma modülü |
 | `pdfPage` | `async (id, sayfa0, yükseklikPx) → Buffer(PNG) \| null` — `ink://app/pdf/<id>/<n>?h=` için; `h` 100–4400'e kırpılmış gelir (varsayılan 1400). Gri tonlama, beyaz zemin, cropBox, döndürme dikkate alınır. `null` → 404 | `null` | PDF modülü |
 
 Kullanım: `ctx.hooks.importBook = async (file, ctx) => {...}`. Klasör izleme (`watch`) Swift'teki gibi `importFiles` yerine doğrudan `ctx.hooks.importBook` çağırmalı (arka planda toast gösterme).
@@ -153,9 +154,10 @@ MUREKKEP_HOME=/tmp/murekkep-test npx electron . \
 ## Paketleme
 
 - Geliştirmede `web/` doğrudan `../web`'den okunur (`MUREKKEP_WEB` ortam değişkeniyle başka bir kök verilebilir).
+- Dönüştürücüler: geliştirmede `../convert`, pakette `extraResources` ile `resources/convert` (yalnızca `*.js`, `test/` girmez; asar dışında, worker doğrudan okur). `MUREKKEP_CONVERT` ile başka bir klasör verilebilir (test).
 - Paketlemede electron-builder `extraResources` ile `../web` → `resources/web` kopyalanır; `main.js` paketlenmişken `process.resourcesPath/web`'i kullanır. **`web/` klasörüne dosya kopyalama ya da değişiklik yapma.**
 - `windows/resources/` altındaki her şey (ör. `resources/dict/…`) paketlenince `process.resourcesPath/`'e kopyalanır (`resources/dict/x` → `process.resourcesPath/dict/x`). Geliştirmede aynı dosya `path.join(__dirname, '..', 'resources', …)` (handlers içinden) yolundadır; ikisini `app.isPackaged` ile seç.
-- Yapılandırma `package.json` → `"build"` (electron-builder 26). Hedefler: NSIS kurulum (Türkçe, kullanıcı başına, yönetici izni istemez, masaüstü + Başlat menüsü kısayolu, epub/pdf/txt/md ilişkilendirmesi), taşınabilir exe, zip; her biri x64 ve arm64 için **ayrı** dosya (`--x64` / `--arm64` ayrı çalıştırılır, yoksa NSIS iki mimariyi tek dev kurulumda birleştirir). Dosya adları ASCII: `Murekkep-Setup-<mimari>.exe`, `Murekkep-Portable-<mimari>.exe`, `Murekkep-Windows-<mimari>.zip`. Yalnızca `tr` ve `en-US` Chromium dil paketleri girer.
+- Yapılandırma `package.json` → `"build"` (electron-builder 26). Hedefler: NSIS kurulum (Türkçe, kullanıcı başına, yönetici izni istemez, masaüstü + Başlat menüsü kısayolu, epub/pdf/txt/md ile mobi/azw3/azw/prc/fb2/fbz/cbz/cbt/docx/odt/fodt/rtf/htmlz ilişkilendirmesi; Linux `.desktop` `MimeType` listesi de bunları içerir), taşınabilir exe, zip; her biri x64 ve arm64 için **ayrı** dosya (`--x64` / `--arm64` ayrı çalıştırılır, yoksa NSIS iki mimariyi tek dev kurulumda birleştirir). Dosya adları ASCII: `Murekkep-Setup-<mimari>.exe`, `Murekkep-Portable-<mimari>.exe`, `Murekkep-Windows-<mimari>.zip`. Yalnızca `tr` ve `en-US` Chromium dil paketleri girer.
 - Simge: `build/icon.ico` (256 PNG + 128/64/48/32/16 BMP) ve `build/icon.png` (1024) — Mac simgesiyle aynı (`make_icon.swift` → `.build/icon.png`). Yeniden üretmek: `magick ../.build/icon.png -define icon:auto-resize=256,128,64,48,32,16 build/icon.ico`.
 - Uygulama kodu (`main.js`, `preload.js`, `lib/`, `handlers/`) ve çalışma zamanı bağımlılıkları asar'a girer; `*.node`, `*.dll`, `*.exe` asar dışına açılır (`asarUnpack`). Yerel (native) npm modülü eklemekten kaçın; gerekiyorsa Windows için önceden derlenmiş olanı seç ve burada belirt. `pdfjs-dist`'in isteğe bağlı bağımlılığı `@napi-rs/canvas` kullanılmıyor ve pakete alınmıyor (Mac'te kurulu olan darwin ikilisi Windows paketine girmesin diye).
 

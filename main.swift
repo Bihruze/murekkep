@@ -1,4 +1,4 @@
-// Mürekkep — e-ink görünümlü kitap okuyucu (EPUB, PDF, TXT, MD)
+// Mürekkep — e-ink görünümlü kitap okuyucu (EPUB, PDF, TXT, MD; MOBI/AZW3, FB2, DOCX, ODT, RTF, HTML, CBZ dönüştürülerek)
 import Cocoa
 import WebKit
 import PDFKit
@@ -36,6 +36,11 @@ func jsonString(_ obj: Any) -> String {
     guard let d = try? JSONSerialization.data(withJSONObject: jsonSafe(obj), options: [.fragmentsAllowed]),
           let s = String(data: d, encoding: .utf8) else { return "null" }
     return s
+}
+
+/// Seçme penceresinde gösterilen türler: EPUB, PDF, TXT, MD ve dönüştürücülerin açtıkları.
+var bookContentTypes: [UTType] {
+    (["epub", "pdf", "txt", "md"] + Converters.pickerExts).compactMap { UTType(filenameExtension: $0) }
 }
 
 // MARK: - Kalıcı durum
@@ -281,6 +286,7 @@ struct PreparedBook {
     let id: String, format: String, path: String
     var title: String, author: String
     let reused: Bool   // zaten raftaydı ve klasörü yerinde: hiçbir şey çıkarılmadı
+    var source: String? = nil   // dönüştürülmüş kitabın özgün biçimi ("MOBI", "DOCX"…); kitap EPUB olarak açılır
 }
 
 /// İçe aktarmanın ağır kısmı. Store'a dokunmaz; `known` raftaki kitap kimliklerinin anlık kopyası.
@@ -292,7 +298,11 @@ func prepareBook(_ url: URL, known: Set<String>) throws -> PreparedBook {
     case "pdf": format = "pdf"
     case "txt", "text": format = "txt"
     case "md", "markdown": format = "md"
-    default: throw ImportError(message: "Bu dosya türü desteklenmiyor: .\(ext) (EPUB, PDF, TXT, MD açılır)")
+    default:
+        guard Converters.handles(url) else {
+            throw ImportError(message: "Bu dosya türü desteklenmiyor: .\(ext) (EPUB, PDF, TXT, MD, MOBI/AZW3, FB2, DOCX, ODT, RTF, HTML, CBZ açılır)")
+        }
+        format = "convert"   // rafa EPUB olarak girer (source: özgün biçim)
     }
     guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
         throw ImportError(message: "Dosya okunamadı: \(url.lastPathComponent)")
@@ -301,7 +311,7 @@ func prepareBook(_ url: URL, known: Set<String>) throws -> PreparedBook {
     let dir = booksDir.appendingPathComponent(id)
     let title = url.deletingPathExtension().lastPathComponent
     if known.contains(id), fm.fileExists(atPath: dir.path) {
-        return PreparedBook(id: id, format: format, path: url.path, title: title, author: "", reused: true)
+        return PreparedBook(id: id, format: format == "convert" ? "epub" : format, path: url.path, title: title, author: "", reused: true)
     }
     if (format == "txt" || format == "md") && data.count > 200 << 20 {
         throw ImportError(message: "Metin dosyası çok büyük (en çok 200 MB): \(url.lastPathComponent)")
@@ -310,6 +320,7 @@ func prepareBook(_ url: URL, known: Set<String>) throws -> PreparedBook {
     try? fm.removeItem(at: dir)
     let content = dir.appendingPathComponent("content")
     var textMeta = TextMeta()
+    var converted: Converters.Result?
     do {
         try fm.createDirectory(at: content, withIntermediateDirectories: true)
         switch format {
@@ -325,12 +336,18 @@ func prepareBook(_ url: URL, known: Set<String>) throws -> PreparedBook {
             guard PDFDocument(url: dir.appendingPathComponent("book.pdf")) != nil else {
                 throw ImportError(message: "PDF açılamadı: \(url.lastPathComponent)")
             }
+        case "convert":
+            converted = try Converters.convert(url, data: data, into: content)
         default:
             textMeta = try convertText(url, to: content, markdown: format == "md")
         }
     } catch {
         try? fm.removeItem(at: dir)
         throw error
+    }
+    if let c = converted {
+        return PreparedBook(id: id, format: "epub", path: url.path, title: c.title.isEmpty ? title : c.title,
+                            author: c.author, reused: false, source: c.source)
     }
     return PreparedBook(id: id, format: format, path: url.path,
                         title: textMeta.title ?? title, author: textMeta.author ?? "", reused: false)
@@ -348,10 +365,11 @@ func commitBook(_ p: PreparedBook, store: Store) throws -> [String: Any] {
     } else if p.reused {
         throw ImportError(message: "Kitap bu arada raftan kaldırıldı; yeniden ekleyin.")
     }
-    let entry: [String: Any] = [
+    var entry: [String: Any] = [
         "id": p.id, "format": p.format, "title": p.title, "author": p.author, "path": p.path,
         "added": now, "opened": now, "progress": 0,
     ]
+    if let s = p.source { entry["source"] = s }
     if let i = store.index(p.id) { store.books[i] = entry } else { store.books.append(entry) }
     store.save()
     return entry
@@ -806,7 +824,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         case "pick":
             let p = NSOpenPanel()
             p.allowsMultipleSelection = true
-            p.allowedContentTypes = ["epub", "pdf", "txt", "md"].compactMap { UTType(filenameExtension: $0) }
+            p.allowedContentTypes = bookContentTypes
             p.beginSheetModal(for: window) { r in
                 if r == .OK { self.openFiles(p.urls) }
                 replyHandler(true, nil)
@@ -989,7 +1007,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     @objc func openDocument(_ sender: Any?) {
         let p = NSOpenPanel()
         p.allowsMultipleSelection = true
-        p.allowedContentTypes = ["epub", "pdf", "txt", "md"].compactMap { UTType(filenameExtension: $0) }
+        p.allowedContentTypes = bookContentTypes
         p.beginSheetModal(for: window) { r in if r == .OK { self.openFiles(p.urls) } }
     }
 

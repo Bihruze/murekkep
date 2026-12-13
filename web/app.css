@@ -42,6 +42,7 @@ button:focus { outline: none; }
 }
 #empty p { margin: 0 0 8px; }
 #empty .orn { font-size: 30px; margin-bottom: 4px; }
+#empty .formats { margin-top: 14px; font-size: 11px; letter-spacing: .08em; color: var(--mid); }
 
 /* Kapaklar */
 .cover {
@@ -117,6 +118,13 @@ button:focus { outline: none; }
 }
 #pdf.two img { max-width: 50%; }
 #pdf.zoomed img { max-width: none; }
+/* Sabit sayfa düzeni (çizgi roman): sayfalar ölçekli iframe'ler; açılışta bitişik, sağdan solda ters sıra */
+#pdf .fxl-stage { display: flex; flex: none; align-items: center; justify-content: center; }
+#pdf.zoomed .fxl-stage { align-self: flex-start; }
+#pdf.rtl .fxl-stage { flex-direction: row-reverse; }
+#pdf .fxl-stage.loading { position: absolute; left: 0; top: 0; visibility: hidden; }
+#pdf .fxl-page { flex: none; overflow: hidden; position: relative; filter: grayscale(1) contrast(1.06); mix-blend-mode: multiply; }
+#pdf .fxl-page iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; background: #fff; }
 #msg {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   padding: 60px; text-align: center; line-height: 1.6; background: var(--paper);
@@ -226,6 +234,7 @@ body.no-grain #grain { display: none; }
 /* Koyu tema */
 body.dark .cover img { opacity: .82; }
 body.dark #pdf img { filter: grayscale(1) invert(1) brightness(.82); mix-blend-mode: screen; }
+body.dark #pdf .fxl-page { filter: grayscale(1) invert(1) brightness(.82); mix-blend-mode: screen; }
 body.dark #grain { display: none; }
 
 /* Kaydırma modu: iframe durum satırının üstünde biter, metin alttaki yazıyla çakışmaz; orta kıvrım yok. */

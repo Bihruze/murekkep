@@ -34,5 +34,8 @@ cp "$BUILD/Murekkep" "$APP/Contents/MacOS/Murekkep"
 cp Info.plist "$APP/Contents/Info.plist"
 cp "$BUILD/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 cp -R web "$APP/Contents/Resources/web"
+# Biçim dönüştürücüleri (JavaScriptCore'da çalışır); testler pakete girmez.
+mkdir -p "$APP/Contents/Resources/convert"
+cp convert/*.js "$APP/Contents/Resources/convert/"
 codesign --force -s - "$APP" >/dev/null 2>&1
 echo "Hazır: $APP"

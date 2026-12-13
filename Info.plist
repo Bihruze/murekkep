@@ -34,8 +34,51 @@
       <key>LSHandlerRank</key><string>Alternate</string>
       <key>LSItemContentTypes</key><array><string>public.plain-text</string><string>net.daringfireball.markdown</string></array>
     </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Kindle kitabı</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>com.amazon.mobi-ebook</string><string>com.amazon.azw3-ebook</string><string>com.amazon.azw-ebook</string><string>local.murekkep.prc</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>FictionBook</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>local.murekkep.fb2</string><string>local.murekkep.fb2-zip</string><string>local.murekkep.fbz</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Çizgi roman</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>local.murekkep.cbz</string><string>local.murekkep.cbt</string><string>local.murekkep.cbr</string><string>local.murekkep.cb7</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Word belgesi</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>org.openxmlformats.wordprocessingml.document</string><string>org.openxmlformats.wordprocessingml.document.macroenabled</string><string>org.openxmlformats.wordprocessingml.template</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>OpenDocument metni</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>org.oasis-open.opendocument.text</string><string>org.oasis-open.opendocument.text-template</string><string>local.murekkep.fodt</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Zengin metin</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>public.rtf</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Web sayfası</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>public.html</string><string>public.xhtml</string><string>local.murekkep.htmlz</string></array>
+    </dict>
   </array>
-  <!-- macOS 13'te Markdown türü sistemde tanımlı olmayabilir; "Birlikte Aç" için içe aktarılan tanım (sistem tanımı varsa o geçerli). -->
+  <!-- macOS 13'te Markdown türü sistemde tanımlı olmayabilir; "Birlikte Aç" için içe aktarılan tanım (sistem tanımı varsa o geçerli).
+       Kindle, FictionBook, çizgi roman, FODT ve HTMLZ türleri de aynı nedenle içe aktarılır. -->
   <key>UTImportedTypeDeclarations</key>
   <array>
     <dict>
@@ -46,6 +89,131 @@
       <dict>
         <key>public.filename-extension</key><array><string>md</string><string>markdown</string></array>
         <key>public.mime-type</key><array><string>text/markdown</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.amazon.mobi-ebook</string>
+      <key>UTTypeDescription</key><string>Kindle (MOBI) kitabı</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string><string>public.content</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>mobi</string></array>
+        <key>public.mime-type</key><array><string>application/x-mobipocket-ebook</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.amazon.azw3-ebook</string>
+      <key>UTTypeDescription</key><string>Kindle (AZW3) kitabı</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string><string>public.content</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>azw3</string></array>
+        <key>public.mime-type</key><array><string>application/vnd.amazon.mobi8-ebook</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.amazon.azw-ebook</string>
+      <key>UTTypeDescription</key><string>Kindle (AZW) kitabı</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string><string>public.content</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>azw</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>local.murekkep.prc</string>
+      <key>UTTypeDescription</key><string>Mobipocket / Palm kitabı</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string><string>public.content</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>prc</string><string>pdb</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>local.murekkep.fb2</string>
+      <key>UTTypeDescription</key><string>FictionBook kitabı</string>
+      <key>UTTypeConformsTo</key><array><string>public.xml</string><string>public.content</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>fb2</string></array>
+        <key>public.mime-type</key><array><string>application/x-fictionbook+xml</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>local.murekkep.fb2-zip</string>
+      <key>UTTypeDescription</key><string>Sıkıştırılmış FictionBook kitabı</string>
+      <key>UTTypeConformsTo</key><array><string>public.zip-archive</string><string>public.content</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>fb2.zip</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>local.murekkep.fbz</string>
+      <key>UTTypeDescription</key><string>Sıkıştırılmış FictionBook kitabı</string>
+      <key>UTTypeConformsTo</key><array><string>public.zip-archive</string><string>public.content</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>fbz</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>local.murekkep.cbz</string>
+      <key>UTTypeDescription</key><string>Çizgi roman (CBZ)</string>
+      <key>UTTypeConformsTo</key><array><string>public.zip-archive</string><string>public.content</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>cbz</string></array>
+        <key>public.mime-type</key><array><string>application/vnd.comicbook+zip</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>local.murekkep.cbt</string>
+      <key>UTTypeDescription</key><string>Çizgi roman (CBT)</string>
+      <key>UTTypeConformsTo</key><array><string>public.tar-archive</string><string>public.content</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>cbt</string></array>
+        <key>public.mime-type</key><array><string>application/x-cbt</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>local.murekkep.cbr</string>
+      <key>UTTypeDescription</key><string>Çizgi roman (CBR)</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string><string>public.content</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>cbr</string></array>
+        <key>public.mime-type</key><array><string>application/vnd.comicbook-rar</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>local.murekkep.cb7</string>
+      <key>UTTypeDescription</key><string>Çizgi roman (CB7)</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string><string>public.content</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>cb7</string></array>
+        <key>public.mime-type</key><array><string>application/x-cb7</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>local.murekkep.fodt</string>
+      <key>UTTypeDescription</key><string>OpenDocument düz XML metni</string>
+      <key>UTTypeConformsTo</key><array><string>public.xml</string><string>public.content</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>fodt</string></array>
+        <key>public.mime-type</key><array><string>application/vnd.oasis.opendocument.text-flat-xml</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>local.murekkep.htmlz</string>
+      <key>UTTypeDescription</key><string>HTMLZ kitabı</string>
+      <key>UTTypeConformsTo</key><array><string>public.zip-archive</string><string>public.content</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>htmlz</string></array>
       </dict>
     </dict>
   </array>
