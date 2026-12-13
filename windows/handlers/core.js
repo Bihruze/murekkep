@@ -6,8 +6,11 @@ const path = require('path');
 const { shell, screen, nativeTheme } = require('electron');
 
 module.exports = (reg, ctx) => {
-  const { store, booksDir, isValidId } = ctx;
+  const { store, booksDir, isValidId, jsonSafe } = ctx;
   const isObj = x => x && typeof x === 'object' && !Array.isArray(x);
+  // IPC (yapılandırılmış klon) döngülü nesne de taşır: depoya girerse her store.save() JSON.stringify'da düşer ve
+  // sonraki HİÇBİR kayıt diske yazılmaz. Girişte JSON'a çevir (NaN/Infinity → null); çevrilemeyen değer reddedilir.
+  const clean = v => { try { return jsonSafe(v); } catch { throw 'Değer kaydedilemiyor (JSON değil).'; } };
 
   // Sayfa hazır: ayarlar + kitaplar; açılışta bekleyen dosya varsa içe aktarılıp `pending` olarak döner.
   reg('state', async () => {
@@ -32,7 +35,8 @@ module.exports = (reg, ctx) => {
   reg('update', async args => {
     const i = store.index(args.id);
     if (i >= 0 && isObj(args.fields)) {
-      for (const [k, v] of Object.entries(args.fields)) if (k !== 'id') store.books[i][k] = v;
+      const fields = clean(args.fields);
+      for (const [k, v] of Object.entries(fields)) if (k !== 'id') store.books[i][k] = v;
       store.save();
     }
     return true;
@@ -54,7 +58,7 @@ module.exports = (reg, ctx) => {
 
   // {settings} → ayarların tamamını değiştirir.
   reg('settings', async args => {
-    if (isObj(args.settings)) { store.settings = args.settings; store.save(); }
+    if (isObj(args.settings)) { store.settings = clean(args.settings); store.save(); }
     return true;
   });
 
@@ -131,7 +135,7 @@ module.exports = (reg, ctx) => {
   });
   reg('kvSet', async args => {
     if (typeof args.key === 'string') {
-      if (args.value !== undefined && args.value !== null) store.kv[args.key] = args.value;
+      if (args.value !== undefined && args.value !== null) store.kv[args.key] = clean(args.value);
       else delete store.kv[args.key];
       store.save();
     }

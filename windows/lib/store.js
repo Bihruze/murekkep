@@ -18,16 +18,37 @@ const isValidId = id => typeof id === 'string' && id.length > 0 && /^[0-9a-fA-F]
 /** NaN / sonsuz sayıları null yapar (Swift: jsonSafe). JSON.stringify bunu zaten yapar; derin kopya da üretir. */
 const jsonSafe = v => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
 
-/** Atomik yazma: aynı klasörde geçici dosyaya yaz, sonra üstüne taşı. */
+const sleepSync = ms => { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch {} };
+
+/** Atomik yazma: aynı klasörde geçici dosyaya yaz (diske boşalt), sonra üstüne taşı.
+ *  Windows'ta virüs tarayıcı / arama dizinleyici hedefi kısa süre açık tutarsa rename EPERM/EBUSY/EACCES verir:
+ *  birkaç kez yeniden denenir (graceful-fs gibi). */
 function writeAtomic(file, data) {
   const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
   try {
-    fs.writeFileSync(tmp, data);
-    fs.renameSync(tmp, file);
+    const fd = fs.openSync(tmp, 'w');
+    try { fs.writeFileSync(fd, data); try { fs.fsyncSync(fd); } catch {} } finally { fs.closeSync(fd); }
+    for (let i = 0; ; i++) {
+      try { fs.renameSync(tmp, file); break; } catch (e) {
+        if (i >= 8 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code) || process.platform !== 'win32') throw e;
+        sleepSync(20 * (i + 1));
+      }
+    }
   } catch (e) {
     try { fs.unlinkSync(tmp); } catch {}
     throw e;
   }
+}
+
+const prevFile = path.join(supportDir, 'state.prev.json');   // son başarılı açılıştaki kopya
+
+/** Dosyayı okuyup nesne olarak ayrıştırır; yoksa undefined, bozuksa (boş, yarım, NUL dolu) null. */
+function readState(file) {
+  let raw;
+  try { raw = fs.readFileSync(file); } catch { return undefined; }
+  let o;
+  try { o = JSON.parse(raw.toString('utf8').replace(/^\uFEFF/, '')); } catch { o = null; }
+  return o && typeof o === 'object' && !Array.isArray(o) ? o : null;
 }
 
 class Store {
@@ -35,14 +56,19 @@ class Store {
     this.settings = {};
     this.books = [];
     this.kv = {};   // eklentilerin serbest anahtar-değer deposu
-    let raw;
-    try { raw = fs.readFileSync(stateFile); } catch { return; }
-    let o;
-    try { o = JSON.parse(raw.toString('utf8')); } catch { o = null; }
-    if (!o || typeof o !== 'object' || Array.isArray(o)) {
-      // Bozuk dosyayı ilk kayıtta ezmeden önce kenara al (kitaplık elle kurtarılabilsin).
+    let o = readState(stateFile);
+    if (o === null) {
+      // Bozuk dosyayı ilk kayıtta ezmeden önce kenara al (kitaplık elle kurtarılabilsin),
+      // sonra son başarılı açılıştaki kopyadan dön (elektrik kesintisinde Windows'ta boş/NUL dolu dosya kalabilir).
       try { fs.copyFileSync(stateFile, path.join(supportDir, `state.bad-${Math.floor(Date.now() / 1000)}.json`)); } catch {}
-      return;
+      o = readState(prevFile);
+      if (o) console.error('state.json bozuk; state.prev.json kopyasından geri yüklendi.');
+      else return;
+    } else if (o === undefined) {
+      o = readState(prevFile);   // state.json yok ama yedek var (ör. yarıda kalmış taşıma)
+      if (!o) return;
+    } else {
+      try { fs.copyFileSync(stateFile, prevFile); } catch {}
     }
     const isObj = x => x && typeof x === 'object' && !Array.isArray(x);
     this.settings = isObj(o.settings) ? o.settings : {};

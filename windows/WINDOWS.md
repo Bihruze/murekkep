@@ -98,7 +98,7 @@ Kullanım: `ctx.hooks.importBook = async (file, ctx) => {...}`. Klasör izleme (
 
 ## Pencere ve menü
 
-- Pencere: ana ekranın çalışma alanında ortalı, `min(760, w-40) × min(980, h-40)`, en küçük 420×480, arka plan `#e4e2da`. Konum/boyut `supportDir/window.json`'da saklanır (state.json'a dokunmaz; testte kullanılmaz). Windows'ta standart başlık çubuğu var, bu yüzden `drag` işlem yapmaz.
+- Pencere: ana ekranın çalışma alanında ortalı, `min(760, w-40) × min(980, h-40)`, en küçük 420×480, arka plan `#e4e2da`. Konum/boyut (büyütülmüşse normal boyut + `maximized`) `supportDir/window.json`'da saklanır (state.json'a dokunmaz; testte kullanılmaz); kayıtlı ekran artık yoksa en yakın ekrana sığdırılır. Windows'ta standart başlık çubuğu var, bu yüzden `drag` işlem yapmaz.
 - Sayfanın `<title>`'ı pencere başlığını değiştirmez; yalnızca `title` komutu değiştirir (Swift gibi). Yakınlaştırma (pinch) kapalı.
 - Menü (`lib/menu.js`): Mac'tekiyle aynı başlıklar ve JS komut adları — **Mürekkep** (Hakkında, Okuma Ayarları… Ctrl+, , Çık Ctrl+Q), **Dosya** (Kitap Aç… Ctrl+O, Kitaplık Ctrl+L, Pencereyi Kapat Ctrl+W), **Düzen** (Geri Al, Yinele, Kes, Kopyala, Yapıştır, Yapıştır ve Stili Eşle, Tümünü Seç — `role` ile), **Görünüm** (Ctrl+Plus/=, Ctrl+-, T, F, B, U, R, D, 2, E; Tam Ekran F11), **Araçlar** (`ctx.addMenu` öğeleri: Odak Modu Ctrl+J, İzlenen Klasör…), **Git** (Ctrl+→ / Ctrl+←). Gizli: Geliştirici Araçları Ctrl+Shift+I.
 - Dosya açma yolları: `--open <dosya>`, komut satırındaki kitap dosyaları (Windows dosya ilişkilendirmesi), ikinci örnek (`second-instance`, tek örnek kilidi), macOS `open-file`, pencereye sürükle-bırak (kabuk sayfası üzerine; kitap iframe'inin üstüne bırakılan dosya yok sayılır).
@@ -107,7 +107,7 @@ Kullanım: `ctx.hooks.importBook = async (file, ctx) => {...}`. Klasör izleme (
 
 `state`, `pick`, `update`, `remove`, `settings`, `sizes`, `external`, `theme`, `widen`, `title`, `drag`, `log`, `kvGet`, `kvSet` + yer tutucu `flip`, `flipGo`.
 
-`state.json` biçimi Swift'teki `Store` ile aynıdır: `{"settings": {...}, "books": [...], "kv": {...}}`, atomik yazılır (geçici dosya + rename); bozuk dosya `state.bad-<zaman>.json` olarak kenara alınır. Böylece Mac ve Windows veri klasörleri birbirine taşınabilir.
+`state.json` biçimi Swift'teki `Store` ile aynıdır: `{"settings": {...}, "books": [...], "kv": {...}}`, atomik yazılır (geçici dosya + fsync + rename; Windows'ta kilitli hedefte rename birkaç kez yeniden denenir); her başarılı açılışta `state.prev.json` yedeği alınır, bozuk dosya `state.bad-<zaman>.json` olarak kenara alınıp yedekten dönülür. `update`/`settings`/`kvSet` değerleri girişte JSON'a çevrilir (NaN/Infinity → null, döngülü nesne reddedilir). Çıkışta bekleyen yazma komutları (`aiCachePut`, `kvSet`…) en çok 5 sn beklenir (`will-quit`). Böylece Mac ve Windows veri klasörleri birbirine taşınabilir.
 
 ## Tüm Swift komutları ve düşecekleri modüller
 

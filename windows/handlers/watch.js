@@ -161,6 +161,9 @@ module.exports = (reg, ctx) => {
     pollTimer = setInterval(() => {
       const p = curPath();
       if (!p) { clearInterval(pollTimer); pollTimer = null; return; }
+      // Klasör silindiyse eski izleyiciyi bırak (macOS'ta hata vermeden silinmiş düğümü izlemeye devam eder;
+      // klasör yeniden oluşturulunca hiç olay gelmezdi). Sonraki turda klasör geri geldiyse yeniden kurulur.
+      if (watcher && !isDirectory(root)) stopWatcher();
       if (!watcher && isDirectory(p)) { startWatcher(p); schedule(debounce); return; }   // klasör geri geldi
       const ls = Number(store.kv['watch.lastScan']) || 0;
       const every = unreliable(p) ? 30 : win32 ? 120 : 600;
@@ -248,13 +251,16 @@ module.exports = (reg, ctx) => {
       for (const f of r.found) {
         if (f.s === 0) continue;                                         // henüz yazılmamış
         const prev = seen[f.path];
-        if (prev && typeof prev.m === 'number' && Math.abs(prev.m - f.m) < 0.001 && Number(prev.s) === f.s) { obs.delete(f.path); continue; }
+        // Daha önce içe aktarılamamış (err) dosya, sonradan yazılmaya devam ettiyse (ctime değişti) yeniden denenir:
+        // Windows Gezgini kopyalarken boyutu baştan ayırır, mtime'ı sonda koyar; yarım dosya bir kez 'bozuk' sayılmasın.
+        const errRetry = prev && prev.err === true && typeof prev.c === 'number' && Math.abs(prev.c - f.c) >= 0.001;
+        if (prev && !errRetry && typeof prev.m === 'number' && Math.abs(prev.m - f.m) < 0.001 && Number(prev.s) === f.s) { obs.delete(f.path); continue; }
         // Yazılıyor olabilir mi? (Windows Gezgini kopyalarken eski mtime'ı korur; ctime/oluşturma zamanı yenidir.)
         const age = now - Math.max(f.m, f.c);
         if (age < settle) {
           // Zaman yeni ya da gelecekte (ağ sürücüsünde saat kayması): boyut + zaman settle sn sabit kalsın.
           const o = obs.get(f.path);
-          if (!o || o.s !== f.s || Math.abs(o.m - f.m) > 0.001) { obs.set(f.path, { s: f.s, m: f.m, t: now }); wait(settle); continue; }
+          if (!o || o.s !== f.s || Math.abs(o.m - f.m) > 0.001 || Math.abs(o.c - f.c) > 0.001) { obs.set(f.path, { s: f.s, m: f.m, c: f.c, t: now }); wait(settle); continue; }
           if (now - o.t < settle) { wait(settle - (now - o.t)); continue; }
         }
         obs.delete(f.path);
@@ -278,7 +284,7 @@ module.exports = (reg, ctx) => {
     let added = 0, failed = 0, dirty = 0;
     for (const f of files) {
       if (g !== gen || quitting) break;
-      const rec = { m: f.m, s: f.s };
+      const rec = { m: f.m, s: f.s, c: f.c };
       const ids = new Map(store.books.filter(b => b && typeof b.id === 'string').map(b => [b.id, b.opened]));
       const imp = ctx.hooks.importBook;
       if (typeof imp !== 'function') { noImport(); failed += 1; continue; }
@@ -303,6 +309,7 @@ module.exports = (reg, ctx) => {
           if (k >= 0 && ids.get(entry.id) !== undefined) store.books[k].opened = ids.get(entry.id);   // zaten raftaydı: sıralamasını bozma
         }
       }
+      if (!rec.err) delete rec.c;   // ctime yalnızca yeniden deneme için gerekli
       const s = seenMap();
       s[f.path] = rec;
       store.kv['watch.seen'] = s;

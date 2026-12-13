@@ -25,6 +25,8 @@ module.exports = (reg, ctx) => {
       case 'EROFS': return 'Bu konum salt okunur.';
       case 'ENOSPC': return 'Diskte yer kalmadı.';
       case 'EISDIR': return 'Bu ad bir klasöre ait.';
+      case 'ENAMETOOLONG': return 'Dosya adı ya da yol çok uzun.';
+      case 'EBUSY': return 'Dosya başka bir uygulamada açık.';
       default: return (e && e.message) || 'Dosya kaydedilemedi.';
     }
   }
@@ -41,7 +43,9 @@ module.exports = (reg, ctx) => {
         return { ok: false, error: writeError(e) };
       }
     };
-    if (typeof args.path === 'string' && args.path) {
+    // Yalnızca test düzeneğinde: aksi halde arayüz (ya da arayüze sızan bir betik) pencere açmadan istediği yere
+    // (ör. Windows Başlangıç klasörüne) dosya yazabilirdi.
+    if (ctx.testing && typeof args.path === 'string' && args.path) {
       let p = args.path;
       if (p === '~' || p.startsWith('~/') || p.startsWith('~\\')) p = path.join(os.homedir(), p.slice(1));
       return write(path.resolve(p));
@@ -53,6 +57,9 @@ module.exports = (reg, ctx) => {
     if (process.platform === 'win32') name = name.replace(/[\\*?"<>|\x00-\x1f]/g, ' ').replace(/[. ]+$/, '');
     if (!name) name = 'notlar.md';
     if (!name.toLowerCase().endsWith('.md')) name += '.md';
+    // Çok uzun kitap adı: dosya adı 255 karakteri (Windows'ta tam yol MAX_PATH'i) aşmasın; ad kısaltılır, uzantı kalır.
+    const chars = Array.from(name);
+    if (chars.length > 120) name = chars.slice(0, 117).join('').replace(/[. ]+$/, '') + '.md';
 
     const dir = lastDir && fs.existsSync(lastDir) ? lastDir : app.getPath('documents');
     const opts = {

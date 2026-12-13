@@ -160,7 +160,11 @@ module.exports = (reg, ctx) => {
     // Yanıtı beklemeden döner (Swift: synth.speak + replyHandler(true)); bitiş ayrıca bildirilir.
     w.webContents.executeJavaScript(call, true).then(r => {
       if (r === 'end' && my === gen) ctx.toJS({ type: 'spoken' });   // Swift: didFinish
-      else if (typeof r === 'string' && r.startsWith('error:')) console.error('speak:', r);
+      else if (typeof r === 'string' && r.startsWith('error:')) {
+        // Ör. Windows'ta bu dil için SAPI sesi yok ("synthesis-failed"): sessizce takılı kalmasın, kullanıcıya söyle.
+        console.error('speak:', r);
+        if (my === gen) ctx.toJS({ type: 'error', message: 'Sesli okuma başlatılamadı: bu dil için yüklü bir ses bulunamadı ya da ses motoru yanıt vermedi.' });
+      }
     }, e => { if (my === gen) console.error('speak:', e); });
     return true;
   });
@@ -177,6 +181,13 @@ module.exports = (reg, ctx) => {
 
   // Gizli pencere açık kalırsa 'window-all-closed' gelmez ve uygulama kapanmaz: ana pencereyle birlikte kapat.
   const close = () => { gen++; if (sw && !sw.isDestroyed()) sw.destroy(); sw = null; ready = null; };
-  ctx.onLaunch(c => { if (c.win) c.win.on('closed', close); });
+  ctx.onLaunch(c => {
+    if (!c.win) return;
+    c.win.on('closed', close);
+    // Arayüz yeniden yüklenir ya da çökerse okuyan kitap yok: ses gizli pencerede konuşmaya devam etmesin.
+    const wc = c.win.webContents;
+    wc.on('did-navigate', () => { stop(); });
+    wc.on('render-process-gone', () => { stop(); });
+  });
   ctx.onQuit(close);
 };

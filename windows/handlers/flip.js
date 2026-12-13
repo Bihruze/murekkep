@@ -70,7 +70,7 @@ module.exports = (reg, ctx) => {
         if (img.getScaleFactors && !img.getScaleFactors().includes(sf)) sf = img.getScaleFactors()[0] || 1;
         const { width, height } = img.getSize(sf);
         const bmp = img.toBitmap({ scaleFactor: sf });   // BGRA (Chromium N32)
-        if (!width || !height || bmp.length < width * height * 4) return true;
+        if (!width || !height || bmp.length !== width * height * 4) return true;   // boyut tutmazsa satırlar kayar (eğri görüntü)
         await ask({ op: 'prepare', forward, spread, dark, paper: paperRGB(w), width, height, bmp, demo }, 1500);
       } catch (e) {
         console.error('flip:', e);

@@ -14,13 +14,16 @@ function arg(name) {
 const VALUE_FLAGS = new Set(['--open', '--snapshot', '--delay', '--width', '--js', '--flipdemo']);
 const BOOK_EXTS = new Set(['.epub', '.pdf', '.txt', '.text', '.md', '.markdown']);
 /** Komut satırındaki kitap dosyaları (Windows'ta "Birlikte aç" / dosya ilişkilendirme bu yoldan gelir). */
-function bookArgs(list) {
+function bookArgs(list, cwd = process.cwd()) {
   const out = [];
   for (let i = 1; i < list.length; i++) {
     const a = list[i];
+    if (typeof a !== 'string') continue;
     if (VALUE_FLAGS.has(a)) { i++; continue; }
     if (a.startsWith('-')) continue;
-    if (BOOK_EXTS.has(path.extname(a).toLowerCase()) && fs.existsSync(a)) out.push(path.resolve(a));
+    // Göreli yol ikinci örneğin çalışma klasörüne göredir (ör. başka klasördeki bir komut isteminden "Murekkep kitap.epub").
+    const f = path.resolve(cwd || process.cwd(), a);
+    if (BOOK_EXTS.has(path.extname(f).toLowerCase()) && fs.existsSync(f)) out.push(f);
   }
   return out;
 }
@@ -154,14 +157,21 @@ function loadHandlers() {
   reg.current = '';
 }
 
+// Çıkıştan önce bitmesi beklenen (diske yazan) komutlar; ağ istekleri (aiTranslate…) beklenmez.
+const QUIT_WAIT = new Set(['aiCachePut', 'kvSet', 'update', 'settings', 'remove', 'notesExport']);
+const inflight = new Set();
+
 ipcMain.handle('api', async (event, msg) => {
   // Yalnızca ana çerçeveden (Swift: message.frameInfo.isMainFrame) ve {cmd: "..."} biçiminde.
   if (!win || event.sender !== win.webContents || !event.senderFrame || event.senderFrame.parent) return { err: 'bad message' };
   if (!msg || typeof msg !== 'object' || typeof msg.cmd !== 'string') return { err: 'bad message' };
   const fn = handlers.get(msg.cmd) || fallbacks.get(msg.cmd);
   if (!fn) return { err: 'unknown command' };   // Swift: replyHandler(nil, "unknown command")
+  // Yazma komutları çıkışta yarım kalmasın (pagehide/beforeunload'da gönderilen çeviri belleği vb.): izlenir, 'will-quit' bekler.
+  const p = Promise.resolve().then(() => fn(msg, ctx));
+  if (QUIT_WAIT.has(msg.cmd)) { inflight.add(p); p.then(() => inflight.delete(p), () => inflight.delete(p)); }
   try {
-    const v = await fn(msg, ctx);
+    const v = await p;
     return { ok: v === undefined ? null : jsonSafe(v) };
   } catch (e) {
     const m = typeof e === 'string' ? e : (e && e.message) || String(e);
@@ -269,11 +279,21 @@ function createWindow() {
   const wa = screen.getPrimaryDisplay().workArea;
   const h = Math.min(980, wa.height - 40), w = Math.min(760, wa.width - 40);
   let bounds = { x: Math.round(wa.x + (wa.width - w) / 2), y: Math.round(wa.y + (wa.height - h) / 2), width: w, height: h };
+  let maximize = false;
   if (!testing) {
     try {
-      const b = JSON.parse(fs.readFileSync(boundsFile, 'utf8'));
-      const d = screen.getDisplayMatching(b).workArea;
-      if (b.width >= 420 && b.height >= 480 && b.x < d.x + d.width - 50 && b.y < d.y + d.height - 50 && b.x + b.width > d.x + 50 && b.y >= d.y - 10) bounds = b;
+      const j = JSON.parse(fs.readFileSync(boundsFile, 'utf8'));
+      const b = { x: Math.round(j.x), y: Math.round(j.y), width: Math.round(j.width), height: Math.round(j.height) };
+      if (Object.values(b).every(Number.isFinite)) {
+        // Kayıtlı ekran artık yoksa (monitör söküldü / çözünürlük düştü) en yakın ekrana sığdır.
+        const d = screen.getDisplayMatching(b).workArea;
+        b.width = Math.min(b.width, d.width); b.height = Math.min(b.height, d.height);
+        if (b.width >= 420 && b.height >= 480 && b.x < d.x + d.width - 50 && b.y < d.y + d.height - 50 && b.x + b.width > d.x + 50 && b.y >= d.y - 10) {
+          b.y = Math.max(d.y, Math.min(b.y, d.y + d.height - b.height));   // başlık çubuğu ekranda kalsın
+          bounds = b;
+        }
+      }
+      maximize = j.maximized === true;
     } catch {}
   }
   const tw = Number(arg('--width'));
@@ -315,9 +335,12 @@ function createWindow() {
   wc.on('will-attach-webview', e => e.preventDefault());
 
   if (!testing) {
-    win.once('ready-to-show', () => win.show());
+    win.once('ready-to-show', () => { if (maximize) win.maximize(); win.show(); });
     win.on('close', () => {
-      try { if (!win.isMaximized() && !win.isFullScreen() && !win.isMinimized()) writeAtomic(boundsFile, JSON.stringify(win.getBounds())); } catch {}
+      // Büyütülmüş / simge durumundaki pencerede normal boyutlar (getNormalBounds) saklanır; büyütme ayrıca hatırlanır.
+      try {
+        if (!win.isFullScreen()) writeAtomic(boundsFile, JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() }));
+      } catch {}
     });
   }
   win.on('closed', () => { win = null; });
@@ -363,8 +386,8 @@ function openOrQueue(paths) {
   if (ctx.ready && win) ctx.openFiles(paths); else ctx.pending.push(...paths);
 }
 app.on('open-file', (e, p) => { e.preventDefault(); openOrQueue([p]); });   // macOS
-app.on('second-instance', (_e, list) => {
-  openOrQueue(bookArgs(list));
+app.on('second-instance', (_e, list, cwd) => {
+  openOrQueue(bookArgs(Array.isArray(list) ? list : [], cwd));
   if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
 });
 
@@ -388,4 +411,15 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => app.quit());   // Swift: applicationShouldTerminateAfterLastWindowClosed
-app.on('will-quit', () => { for (const fn of quitHooks) { try { fn(ctx); } catch (e) { console.error('onQuit:', e); } } });
+let quitWaited = false;
+app.on('will-quit', e => {
+  // Pencere kapanırken gönderilen yazmalar (ör. aitr.js flush → aiCachePut, async) bitmeden süreç ölmesin; en çok 5 sn.
+  if (inflight.size && !quitWaited) {
+    e.preventDefault();
+    quitWaited = true;
+    const cap = new Promise(r => setTimeout(r, 5000));
+    Promise.race([Promise.allSettled([...inflight]), cap]).then(() => app.quit());
+    return;
+  }
+  for (const fn of quitHooks) { try { fn(ctx); } catch (err) { console.error('onQuit:', err); } }
+});

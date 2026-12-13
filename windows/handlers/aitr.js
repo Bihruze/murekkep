@@ -72,7 +72,8 @@ module.exports = (reg, ctx) => {
       } else {
         writeFileAtomic(plainURL, json, 0o600);
         try { fs.chmodSync(plainURL, 0o600); } catch {}
-        try { fs.unlinkSync(encURL); } catch {}   // çözülemeyen eski şifreli dosya kalmasın
+        // Şifreli dosya silinmez: şifreleme yalnızca bu oturumda kullanılamıyor olabilir (Linux anahtar deposu açılmadı vb.);
+        // geri gelince loadKeys ikisini birleştirir, düz dosyadaki (daha yeni) değerler kazanır.
       }
     } catch (e) {
       console.error('aitr: anahtar dosyası yazılamadı:', e.message);   // Swift: try? (sessiz)
@@ -83,8 +84,9 @@ module.exports = (reg, ctx) => {
     const enc = readEnc();
     const plain = readPlain();
     if (plain && canEncrypt()) {
-      // Mac'ten taşınmış ya da şifrelemesiz yazılmış düz dosya: şifreli dosyaya aktar (şifreli olan kazanır).
-      const merged = { ...plain, ...(enc || {}) };
+      // Mac'ten taşınmış ya da şifrelemesiz yazılmış düz dosya: şifreli dosyaya aktar. Düz dosya ancak şifreleme
+      // kullanılamazken yazılır (yazılınca şifreli olan zaten siler), yani daha yenidir: o kazanır.
+      const merged = { ...(enc || {}), ...plain };
       saveKeys(merged);
       return merged;
     }
