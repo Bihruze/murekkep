@@ -70,7 +70,7 @@ enum DictExt {
 1. **Yalnızca kendi kopyanda çalış.** `~/murekkep`'e, `~/Applications`'a, çalışan uygulamaya ve `~/Library/Application Support/Murekkep`'e dokunma.
 2. **Yalnızca sana verilen dosyaları değiştir.** Çekirdekte (app.js / app.css / index.html / main.swift) bir kanca eksikse mümkün olan en küçük eklemeyi yap ve raporunda tam olarak ne eklediğini (önce/sonra satırlarıyla) yaz.
 3. Tasarım dili: e-ink. Renk yok (yalnızca `var(--paper)`, `var(--ink)`, `var(--mid)`), köşe yuvarlama yok, parlak gölge yok, okuyucuda gereksiz animasyon yok. Koyu modda (`body.dark`) da düzgün görünmeli. Yazı tipi `var(--ui)`.
-4. Kullanılan kısayollar (çakışma): ⌘O L W C A Q H , + − T F B U R D 2 E, ⌃⌘F, ⌘←/→; okuyucuda oklar, boşluk, Home/End, Esc.
+4. Kullanılan kısayollar (çakışma): ⌘O L W C A Q H , + − T F B U R D 2 E, ⌃⌘F, ⌘←/→; okuyucuda oklar, boşluk, Home/End, Esc. Arayüz metninde kısayolu ⌘ ile yaz: `h()` `title`ı ve `App.toast` Windows'ta kendiliğinden "Ctrl+…" gösterir; düz metinde `App.keyText('⌘U')` kullan. Tuş denetiminde ⌘ için `App.isMac ? e.metaKey : e.ctrlKey`.
 5. Ağ erişimi, ücretli servis, yeni bağımlılık yok. Git yok.
 6. Mevcut davranışı bozma: bittiğinde temel akışı (kitap aç, sayfa çevir, raf) yeniden dene.
 

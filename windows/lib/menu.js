@@ -4,6 +4,8 @@
 const { Menu, app, dialog } = require('electron');
 
 const isMac = process.platform === 'darwin';
+// Windows'ta Alt+harf ile menü açılsın ("&" altı çizili harfi belirler; Mac'te kullanılmaz).
+const mn = (label, amp) => (isMac ? label : amp);
 
 /**
  * @param ctx      çekirdek bağlam (toJS, openDocument, win)
@@ -15,7 +17,7 @@ function buildMenu(ctx, tools) {
   const sep = { type: 'separator' };
 
   const appMenu = {
-    label: 'Mürekkep',
+    label: mn('Mürekkep', '&Mürekkep'),
     submenu: [
       isMac
         ? { label: 'Mürekkep Hakkında', role: 'about' }
@@ -35,7 +37,7 @@ function buildMenu(ctx, tools) {
   };
 
   const file = {
-    label: 'Dosya',
+    label: mn('Dosya', '&Dosya'),
     submenu: [
       { label: 'Kitap Aç…', accelerator: 'CmdOrCtrl+O', click: () => ctx.openDocument() },
       js('Kitaplık', 'library', 'CmdOrCtrl+L'),
@@ -45,7 +47,7 @@ function buildMenu(ctx, tools) {
   };
 
   const edit = {
-    label: 'Düzen',
+    label: mn('Düzen', 'Dü&zen'),
     submenu: [
       { label: 'Geri Al', role: 'undo' },
       { label: 'Yinele', role: 'redo' },
@@ -59,7 +61,7 @@ function buildMenu(ctx, tools) {
   };
 
   const view = {
-    label: 'Görünüm',
+    label: mn('Görünüm', '&Görünüm'),
     submenu: [
       js('Yazıyı Büyüt', 'bigger', 'CmdOrCtrl+Plus'),
       // Çoğu klavyede + için Shift gerekir; Shift'siz "=" de büyütsün (gizli öğe).
@@ -86,12 +88,12 @@ function buildMenu(ctx, tools) {
   const template = [appMenu, file, edit, view];
   if (tools.length) {
     template.push({
-      label: 'Araçlar',
+      label: mn('Araçlar', '&Araçlar'),
       submenu: tools.map(m => js(m.title, m.cmd, m.key ? `CmdOrCtrl+${m.key.toUpperCase()}` : undefined)),
     });
   }
   template.push({
-    label: 'Git',
+    label: mn('Git', 'Gi&t'),
     submenu: [
       js('Sonraki Bölüm', 'nextCh', 'CmdOrCtrl+Right'),
       js('Önceki Bölüm', 'prevCh', 'CmdOrCtrl+Left'),

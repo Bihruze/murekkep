@@ -72,7 +72,7 @@
     ta.value = x.note || '';
     ta.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.preventDefault(); closePop(false); }
-      else if (e.key === 'Enter' && e.metaKey) { e.preventDefault(); closePop(true); }
+      else if (e.key === 'Enter' && (App.isMac ? e.metaKey : e.ctrlKey)) { e.preventDefault(); closePop(true); }
     });
     const el = h('div', { id: 'note-pop' },
       h('div', { class: 'note-quote' }, quoteOf(x)),
@@ -210,7 +210,7 @@
     if (!list.length) {
       el.append(h('p', { class: 'notes-empty' }, c.pdf
         ? ['PDF kitaplarda metnin altı çizilemez; ', h('b', {}, 'ayraçların'), ' burada listelenir ve dışa aktarılabilir.']
-        : ['Henüz altı çizili yer yok. Sayfada bir metni seç, sonra ', h('b', {}, '“Altını çiz”'), ' düğmesine bas ya da ', h('b', {}, '⌘U'),
+        : ['Henüz altı çizili yer yok. Sayfada bir metni seç, sonra ', h('b', {}, '“Altını çiz”'), ' düğmesine bas ya da ', h('b', {}, App.keyText('⌘U')),
           ' kullan. Çizdiğin yere tıklayarak ya da buradan not ekleyebilirsin.']));
     }
     let last = null;

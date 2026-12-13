@@ -100,7 +100,9 @@ Kullanım: `ctx.hooks.importBook = async (file, ctx) => {...}`. Klasör izleme (
 
 - Pencere: ana ekranın çalışma alanında ortalı, `min(760, w-40) × min(980, h-40)`, en küçük 420×480, arka plan `#e4e2da`. Konum/boyut (büyütülmüşse normal boyut + `maximized`) `supportDir/window.json`'da saklanır (state.json'a dokunmaz; testte kullanılmaz); kayıtlı ekran artık yoksa en yakın ekrana sığdırılır. Windows'ta standart başlık çubuğu var, bu yüzden `drag` işlem yapmaz.
 - Sayfanın `<title>`'ı pencere başlığını değiştirmez; yalnızca `title` komutu değiştirir (Swift gibi). Yakınlaştırma (pinch) kapalı.
-- Menü (`lib/menu.js`): Mac'tekiyle aynı başlıklar ve JS komut adları — **Mürekkep** (Hakkında, Okuma Ayarları… Ctrl+, , Çık Ctrl+Q), **Dosya** (Kitap Aç… Ctrl+O, Kitaplık Ctrl+L, Pencereyi Kapat Ctrl+W), **Düzen** (Geri Al, Yinele, Kes, Kopyala, Yapıştır, Yapıştır ve Stili Eşle, Tümünü Seç — `role` ile), **Görünüm** (Ctrl+Plus/=, Ctrl+-, T, F, B, U, R, D, 2, E; Tam Ekran F11), **Araçlar** (`ctx.addMenu` öğeleri: Odak Modu Ctrl+J, İzlenen Klasör…), **Git** (Ctrl+→ / Ctrl+←). Gizli: Geliştirici Araçları Ctrl+Shift+I.
+- Menü (`lib/menu.js`): Mac'tekiyle aynı başlıklar ve JS komut adları — **Mürekkep** (Hakkında, Okuma Ayarları… Ctrl+, , Çık Ctrl+Q), **Dosya** (Kitap Aç… Ctrl+O, Kitaplık Ctrl+L, Pencereyi Kapat Ctrl+W), **Düzen** (Geri Al, Yinele, Kes, Kopyala, Yapıştır, Yapıştır ve Stili Eşle, Tümünü Seç — `role` ile), **Görünüm** (Ctrl+Plus/=, Ctrl+-, T, F, B, U, R, D, 2, E; Tam Ekran F11), **Araçlar** (`ctx.addMenu` öğeleri: Odak Modu Ctrl+J, İzlenen Klasör…), **Git** (Ctrl+→ / Ctrl+←). Gizli: Geliştirici Araçları Ctrl+Shift+I. Windows'ta üst menüler Alt+harfle açılır (&Mürekkep, &Dosya, Dü&zen, &Görünüm, &Araçlar, Gi&t). Ctrl+R sayfayı yenilemez (menüde reload rolü yok), Ctrl+Plus/tekerlek Chromium yakınlaştırması yapmaz.
+- Sağ tık (`main.js` `context-menu`): yazı alanlarında Geri Al/Kes/Kopyala/Yapıştır/Tümünü Seç, seçili metinde Kopyala; kelimeye sağ tık sözlüğü açar (web). Testte menü açılmaz, `CONTEXTMENU: …` basılır.
+- Kısayol yazımı (web): arayüz metinleri ⌘ ile yazılır; `App.keyText()` Windows'ta "Ctrl+F", ⌃⌘F → "F11" yapar (`h()` `title`ları, `toast`, index.html ipuçları kendiliğinden). Windows'ta Ctrl+Alt (AltGr: @ € ₺ { }) okuyucu kısayolu sayılmaz; yazı alanlarındaki tuşlar sayfa çevirmez.
 - Dosya açma yolları: `--open <dosya>`, komut satırındaki kitap dosyaları (Windows dosya ilişkilendirmesi), ikinci örnek (`second-instance`, tek örnek kilidi), macOS `open-file`, pencereye sürükle-bırak (kabuk sayfası üzerine; kitap iframe'inin üstüne bırakılan dosya yok sayılır).
 
 ## Çekirdek komutlar (`handlers/core.js`)
@@ -141,6 +143,8 @@ MUREKKEP_HOME=/tmp/murekkep-test npx electron . \
 - `--width <px>`: pencere genişliği. `--open` olmadan kitap rafı açılır.
 - 30 sn + delay içinde biterse sorun yok; bitmezse `SNAPSHOT: zaman aşımı` basıp 1 koduyla çıkar.
 - Testte **her zaman** `MUREKKEP_HOME` ver: vermezsen Mac'te kullanıcının gerçek verisi (`~/Library/Application Support/Murekkep`) kullanılır. Chromium'un kendi verisi `supportDir/electron/` altına gider.
+- `--keys "Ctrl+=,Space,Ctrl+Alt+-,RightClick,Ctrl+WheelUp"`: `--js`'ten sonra gerçek giriş olayları gönderir (`sendInputEvent`), ardından `--js2` kodu çalışır (sonucu okumak için). Mac'te menü kısayolları bu yoldan tetiklenmez (yalnızca sayfaya ulaşan tuşlar denenir).
+- `--fakewin`: sayfa `navigator.platform`'u `Win32` görür (preload.js) — Mac'te Windows kısayol yazımını denemek için.
 - Yerel olmayan bir köprü komutunu denemek için `--js "(async()=>{ App.api('log',{msg: JSON.stringify(await App.api('komut',{…}))}); return 1 })()"`.
 
 ## Paketleme

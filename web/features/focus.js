@@ -223,7 +223,7 @@
     const pdf = !!(App.cur && App.cur.pdf);
     button.classList.toggle('on', isOn() && !pdf);
     button.classList.toggle('na', pdf);
-    button.title = pdf ? 'Odak modu PDF kitaplarda kullanılamaz' : 'Odak modu: yalnızca okunan paragraf koyu kalır (⌘J)';
+    button.title = pdf ? 'Odak modu PDF kitaplarda kullanılamaz' : App.keyText('Odak modu: yalnızca okunan paragraf koyu kalır (⌘J)');
   }
 
   function toggle() {
@@ -293,7 +293,7 @@
   App.on('prefs', (el, { row, btn }) => {
     const pdf = !!(App.cur && App.cur.pdf);
     const k = dimKey();
-    const r = row('Odak modu (⌘J) — ↓ / ↑ paragraf değiştirir' + (pdf ? '; PDF’te kullanılamaz' : ''),
+    const r = row(App.keyText('Odak modu (⌘J)') + ' — ↓ / ↑ paragraf değiştirir' + (pdf ? '; PDF’te kullanılamaz' : ''),
       btn('Açık', isOn(), () => { if (!isOn()) toggle(); }),
       btn('Kapalı', !isOn(), () => { if (isOn()) toggle(); }));
     const r2 = row('Odak karartması', ...DIM_NAMES.map(([key, text]) => btn(text, k === key, () => App.setS({ focusDim: key }))));
