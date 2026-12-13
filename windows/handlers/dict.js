@@ -144,7 +144,9 @@ module.exports = (reg, ctx) => {
       if ((r = attempt(word))) return r;
     }
     // Kök: Türkçede Vikisözlük'ün çekimli biçim dizini, İngilizcede basit ek kuralları
-    const lemmas = code === 'tr' ? ((d.wk.forms && Object.prototype.hasOwnProperty.call(d.wk.forms, word) && d.wk.forms[word]) || []) : englishLemmas(word);
+    const forms = c => (code === 'tr' && d.wk.forms && Object.prototype.hasOwnProperty.call(d.wk.forms, c) && Array.isArray(d.wk.forms[c]) ? d.wk.forms[c] : []);
+    const viaForms = c => { for (const l of forms(c)) { const x = attempt(lowerIn(String(l), code), own); if (x) return x; } return null; };
+    const lemmas = code === 'tr' ? forms(word) : englishLemmas(word);
     for (const l of lemmas) if ((r = attempt(lowerIn(String(l), code), own))) return r;
     // Ekleri sondan kırp; ünsüz yumuşamasını geri al (kitab → kitap)
     const hard = { b: 'p', c: 'ç', d: 't', 'ğ': 'k', g: 'k' };
@@ -153,6 +155,8 @@ module.exports = (reg, ctx) => {
     while (cs.length > 2 && steps < 12) {
       cs.pop(); steps++;
       const last = cs[cs.length - 1];
+      // Kırpılmış biçim çekim dizinindeyse önce onun kökü ("kitaplarımızdan" → "kitaplar" → "kitap"; yoksa ters dizindeki "kitaplar: endpapers" çıkardı)
+      if ((r = viaForms(cs.join('')))) return r;
       if (hard[last] && (r = attempt(cs.slice(0, -1).join('') + hard[last], own))) return r;
       if ((r = attempt(cs.join(''), own))) return r;
     }
