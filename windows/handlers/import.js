@@ -208,7 +208,10 @@ function extractZip(zipPath, dest) {
       }
 
       async function handle(entry) {
-        const name = decodeName(entry.fileName);
+        // Bazı Windows araçları (PowerShell 5 Compress-Archive, eski .NET ZipFile) ayırıcı olarak ters bölü yazar:
+        // "OEBPS\content.opf". ZIP standardında ayırıcı "/"; ters bölü Windows'ta ad karakteri de olamaz → ayırıcı say.
+        // (ditto bunları ters bölülü tek dosya adı olarak çıkarır ve kitap açılmaz; burada açılır.)
+        const name = decodeName(entry.fileName).replace(/\\/g, '/');
         const comps = [];
         for (const c of name.split('/')) {
           if (c === '' || c === '.') continue;
