@@ -7,7 +7,14 @@ APP="$DEST/Mürekkep.app"
 BUILD="${BUILD_DIR:-.build}"
 mkdir -p "$BUILD" "$DEST"
 
-swiftc -O -swift-version 5 -target arm64-apple-macosx13.0 main.swift ext/*.swift -o "$BUILD/Murekkep"
+# ARCHS="arm64 x86_64" ./build.sh → Intel Mac'lerde de çalışan evrensel ikili (yayın için; derleme ~5 kat uzun sürer).
+ARCHS="${ARCHS:-arm64}"
+SLICES=()
+for a in ${=ARCHS}; do
+  swiftc -O -swift-version 5 -target "$a-apple-macosx13.0" main.swift ext/*.swift -o "$BUILD/Murekkep-$a"
+  SLICES+=("$BUILD/Murekkep-$a")
+done
+lipo -create "${SLICES[@]}" -output "$BUILD/Murekkep"
 
 if [ ! -f "$BUILD/AppIcon.icns" ]; then
   swiftc -swift-version 5 make_icon.swift -o "$BUILD/make_icon"
