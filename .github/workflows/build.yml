@@ -155,6 +155,9 @@ jobs:
       # kullanıcı ad alanını kısıtlıyor); --no-sandbox yerine gerçek sanal alanla denenir.
       - name: Duman testi — geliştirme modu (npx electron .)
         run: |
+          # Electron 45 ikiliyi npm ci'da değil ilk çalıştırmada indirir; sanal alan izni için önce kur.
+          node node_modules/electron/install.js
+          test -f node_modules/electron/dist/chrome-sandbox
           sudo chown root:root node_modules/electron/dist/chrome-sandbox
           sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
           tools/linux-smoke.sh "dev-${{ matrix.arch }}" "$RUNNER_TEMP/test.epub" "$SHOTS" npx electron .
