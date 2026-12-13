@@ -11,8 +11,12 @@
 const fs = require('fs');
 const path = require('path');
 
-let safeStorage = null;
-try { ({ safeStorage } = require('electron')); } catch {}
+let safeStorage = null, net = null;
+try { ({ safeStorage, net } = require('electron')); } catch {}
+// İstekler Chromium ağ yığınıyla (net.fetch): Mac'teki URLSession gibi sistemin vekil sunucu (proxy) ayarlarını ve
+// Windows sertifika deposunu kullanır. Node'un fetch'i ikisini de görmez; şirket ağında ya da HTTPS tarayan
+// virüs programlarıyla "self-signed certificate" / bağlantı hatası verirdi. Electron dışında (test) Node fetch.
+const doFetch = (url, opts) => (net && typeof net.fetch === 'function' ? net.fetch(url, opts) : fetch(url, opts));
 
 const WS = /^[\t\p{Zs}]+|[\t\p{Zs}]+$/gu;                                         // Swift .whitespaces
 const WSNL = /^[\s\p{Zs}\u0085]+|[\s\p{Zs}\u0085]+$/gu;                           // Swift .whitespacesAndNewlines
@@ -124,11 +128,16 @@ module.exports = (reg, ctx) => {
   async function request(url, { method = 'GET', headers = {}, body, timeout }) {
     let res, data;
     try {
-      res = await fetch(url, { method, headers, body, redirect: 'follow', signal: AbortSignal.timeout(timeout) });
+      res = await doFetch(url, { method, headers, body, redirect: 'follow', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(timeout) });
       data = Buffer.from(await res.arrayBuffer());
     } catch (e) {
       const timedOut = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
-      const why = timedOut ? 'İstek zaman aşımına uğradı.' : (e && e.cause && e.cause.message) || (e && e.message) || String(e);
+      const raw = (e && e.cause && e.cause.message) || (e && e.message) || String(e);
+      const why = timedOut ? 'İstek zaman aşımına uğradı.'
+        : /ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ENOTFOUND|ERR_NAME_NOT_RESOLVED/.test(raw) ? `İnternet bağlantısı yok ya da sunucu bulunamadı (${raw}).`
+        : /ERR_CONNECTION_REFUSED|ECONNREFUSED/.test(raw) ? `Sunucu bağlantıyı reddetti (${raw}).`
+        : /CERT|certificate/i.test(raw) ? `Güvenli bağlantı kurulamadı; sertifika doğrulanamadı (${raw}).`
+        : raw;
       return { err: `Bağlantı hatası: ${why}` };
     }
     let obj = {};
