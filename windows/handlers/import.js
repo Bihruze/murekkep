@@ -185,6 +185,19 @@ const nameOK = c => !c.includes('\0') && (!isWin || !WIN_BAD.test(c));
 function realOr(p) { try { return fs.realpathSync(p); } catch { return null; } }
 const inside = (root, p) => p === root || p.startsWith(root + path.sep);
 
+/** Arşivdeki ad → güvenli yol bileşenleri ya da null (atla). "..", "." ve baştaki "/" atılır. */
+function safeComps(name) {
+  const comps = [];
+  for (const c of name.split('/')) {
+    if (c === '' || c === '.') continue;
+    if (c === '..') { comps.pop(); continue; }
+    comps.push(c);
+  }
+  if (!comps.length || comps[0] === '__MACOSX') return null;
+  if (!comps.every(nameOK)) return null;                  // bu sistemde oluşturulamayan ad: atla
+  return comps;
+}
+
 /** zipPath → dest içine çıkarır. Döner: {opened, failed} (failed: bozuk/okunamayan girdi sayısı). Asla throw etmez. */
 function extractZip(zipPath, dest) {
   return new Promise(resolve => {
@@ -208,15 +221,12 @@ function extractZip(zipPath, dest) {
       }
 
       async function handle(entry) {
-        const name = decodeName(entry.fileName);
-        const comps = [];
-        for (const c of name.split('/')) {
-          if (c === '' || c === '.') continue;
-          if (c === '..') { comps.pop(); continue; }
-          comps.push(c);
-        }
-        if (!comps.length || comps[0] === '__MACOSX') return;
-        if (!comps.every(nameOK)) return;                       // bu sistemde oluşturulamayan ad: atla
+        // Bazı Windows araçları (PowerShell 5 Compress-Archive, eski .NET ZipFile) ayırıcı olarak ters bölü yazar:
+        // "OEBPS\content.opf". ZIP standardında ayırıcı "/"; ters bölü Windows'ta ad karakteri de olamaz → ayırıcı say.
+        // (ditto bunları ters bölülü tek dosya adı olarak çıkarır ve kitap açılmaz; burada açılır.)
+        const name = decodeName(entry.fileName).replace(/\\/g, '/');
+        const comps = safeComps(name);
+        if (!comps) return;
         const mode = (entry.externalFileAttributes >>> 16) & 0o170000;
         const isDir = name.endsWith('/') || mode === 0o040000;
         const isLink = !isDir && mode === 0o120000;
@@ -255,6 +265,92 @@ function extractZip(zipPath, dest) {
       zip.readEntry();
     });
   });
+}
+
+// ---------- Yerel başlıklardan çıkarma (merkez dizini yok/bozuk) ----------
+// Yarım inmiş ya da sonu bozuk EPUB'larda ZIP'in sonundaki merkez dizini yoktur; yauzl hiç açamaz. ditto ise
+// dosyayı baştan, yerel başlıklardan okuyup sağlam girdileri çıkarır (Mac'te böyle kitaplar açılır). Aynısı:
+// "PK\3\4" başlıklarını sırayla izle; saklanmış (0) ve deflate (8) girdileri yaz, gerisini (şifreli, yarım) atla.
+const LOCAL_MAX = 1024 * 1024 * 1024;   // bellekte okunacak en büyük dosya
+async function extractLocal(zipPath, dest) {
+  let buf;
+  try {
+    if ((await fsp.stat(zipPath)).size > LOCAL_MAX) return { opened: false, failed: 1 };
+    buf = await fsp.readFile(zipPath);
+  } catch { return { opened: false, failed: 1 }; }
+  const zlib = require('zlib');
+  const LOC = 0x04034b50, DESC = 0x08074b50;
+  let pos = buf.indexOf(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+  if (pos < 0) return { opened: false, failed: 1 };
+  let failed = 0, count = 0, root = null;
+  const nextLocal = from => buf.indexOf(Buffer.from([0x50, 0x4b, 0x03, 0x04]), from);
+  while (pos >= 0 && pos + 30 <= buf.length && buf.readUInt32LE(pos) === LOC) {
+    const flags = buf.readUInt16LE(pos + 6), method = buf.readUInt16LE(pos + 8);
+    let csize = buf.readUInt32LE(pos + 18);
+    const nlen = buf.readUInt16LE(pos + 26), xlen = buf.readUInt16LE(pos + 28);
+    const start = pos + 30 + nlen + xlen;
+    if (start > buf.length) { failed++; break; }
+    const raw = buf.subarray(pos + 30, pos + 30 + nlen);
+    if (csize === 0xffffffff) {                       // ZIP64: boyut ek alanda
+      for (let x = pos + 30 + nlen; x + 4 <= start;) {
+        const id = buf.readUInt16LE(x), sz = buf.readUInt16LE(x + 2);
+        if (id === 1 && sz >= 16 && x + 20 <= start) { csize = Number(buf.readBigUInt64LE(x + 12)); break; }
+        x += 4 + sz;
+      }
+    }
+    const sizeKnown = !(flags & 8) || csize > 0;
+    let data = null, end;
+    try {
+      if (flags & 1) throw new Error('encrypted');
+      if (sizeKnown) {
+        end = start + csize;
+        if (end > buf.length) throw new Error('truncated');
+        const body = buf.subarray(start, end);
+        data = method === 0 ? body : method === 8 ? zlib.inflateRawSync(body) : null;
+      } else if (method === 8) {                      // boyut veri tanımlayıcısında: akışın sonuna kadar aç
+        const r = zlib.inflateRawSync(buf.subarray(start), { info: true });
+        data = r.buffer;
+        end = start + r.engine.bytesWritten;
+      } else {
+        const d = buf.indexOf(Buffer.from([0x50, 0x4b, 0x07, 0x08]), start);
+        if (d < 0) throw new Error('truncated');
+        end = d;
+        data = method === 0 ? buf.subarray(start, d) : null;
+      }
+    } catch {
+      failed++;
+      data = null;
+      if (end === undefined || end > buf.length) { pos = nextLocal(start); continue; }
+    }
+    if (flags & 8 && end + 4 <= buf.length && buf.readUInt32LE(end) === DESC) end += 4;
+    pos = buf.length >= end + 4 && buf.readUInt32LE(end) === LOC ? end : nextLocal(end);
+
+    if (data == null) { if (method !== 0 && method !== 8) failed++; continue; }
+    const name = decodeName(raw).replace(/\\/g, '/');
+    const comps = safeComps(name);
+    if (!comps) continue;
+    try {
+      if (!root) { await fsp.mkdir(dest, { recursive: true }); root = realOr(dest); if (!root) throw new Error('dest'); }
+      const target = path.join(dest, ...comps);
+      if (name.endsWith('/')) { await fsp.mkdir(target, { recursive: true }); continue; }
+      await fsp.mkdir(path.dirname(target), { recursive: true });
+      const rp = realOr(path.dirname(target));
+      if (!rp || !inside(root, rp)) continue;
+      try { if ((await fsp.lstat(target)).isSymbolicLink()) await fsp.unlink(target); } catch {}
+      if (path.basename(target).startsWith('._') && data.length >= 4 && data.readUInt32BE(0) === 0x00051607) continue;
+      await fsp.writeFile(target, data);
+      count++;
+    } catch { failed++; }
+  }
+  return { opened: count > 0, failed };
+}
+
+/** Önce merkez dizini (yauzl); açılamaz ya da yarıda kalırsa yerel başlıklardan tamamla. */
+async function extractBook(zipPath, dest) {
+  const r = await extractZip(zipPath, dest);
+  if (r.opened && r.failed === 0) return r;
+  const l = await extractLocal(zipPath, dest);
+  return l.opened ? l : r;
 }
 
 // ---------- Kimlik ----------
@@ -303,7 +399,7 @@ async function importBook(file, ctx) {
   try {
     await fsp.mkdir(content, { recursive: true });
     if (format === 'epub') {
-      await extractZip(file, content);
+      await extractBook(file, content);
       if (!exists(path.join(content, 'META-INF', 'container.xml'))) {
         throw new ImportError(`Geçerli bir EPUB değil (ya da DRM korumalı): ${base}`);
       }
@@ -311,9 +407,13 @@ async function importBook(file, ctx) {
       const pdf = path.join(dir, 'book.pdf');
       await fsp.copyFile(file, pdf);
       // Swift: PDFDocument(url:) != nil. Kayıt başlığı Swift'teki gibi dosya adı (PDF başlığını pdfInfo verir).
-      let okPdf;
-      try { okPdf = !!(await require('./_pdfutil').pdfMeta(pdf)); } catch { okPdf = false; }
-      if (!okPdf) throw new ImportError(`PDF açılamadı: ${base}`);
+      let okPdf, locked = false;
+      try { okPdf = !!(await require('./_pdfutil').pdfMeta(pdf)); } catch (e) {
+        okPdf = false;
+        locked = /password/i.test(String((e && e.message) || e));   // pdf.js PasswordException: "No password given"
+      }
+      // Parolalı PDF (açılış parolası): parola sorulamıyor; "açılamadı" yerine nedenini söyle.
+      if (!okPdf) throw new ImportError(locked ? `Parola korumalı PDF açılamıyor: ${base}` : `PDF açılamadı: ${base}`);
     } else {
       try {
         meta = await convertText(textBuf, content, format === 'md');
@@ -359,11 +459,11 @@ module.exports = (reg, ctx) => {
     const p = ctx.store.books[i].path;
     if (typeof p !== 'string' || !exists(p)) return false;
     return serial(async () => {
-      const r = await extractZip(p, path.join(ctx.booksDir, id, 'content'));
+      const r = await extractBook(p, path.join(ctx.booksDir, id, 'content'));
       return r.opened && r.failed === 0;
     });
   });
 };
 
 // Testler için (Electron'suz node ile çağrılabilir).
-Object.assign(module.exports, { decodeText, convertText, extractZip, decodeName, isChapterHeading, gcount, importBook });
+Object.assign(module.exports, { decodeText, convertText, extractZip, extractLocal, extractBook, decodeName, isChapterHeading, gcount, importBook });

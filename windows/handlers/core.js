@@ -49,7 +49,8 @@ module.exports = (reg, ctx) => {
       const i = store.index(id);
       if (i >= 0) {
         store.books.splice(i, 1);
-        try { fs.rmSync(path.join(booksDir, id), { recursive: true, force: true }); } catch {}
+        // Windows: virüs tarayıcısı/dizin oluşturucu yeni dosyaları kısa süre kilitleyebilir (EBUSY/EPERM) → yeniden dene.
+        try { fs.rmSync(path.join(booksDir, id), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
         store.save();
       }
     }

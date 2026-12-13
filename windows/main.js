@@ -113,7 +113,8 @@ const ctx = {
   async openDocument() {
     const r = await dialog.showOpenDialog(win, {
       properties: ['openFile', 'multiSelections'],
-      filters: [{ name: 'Kitaplar', extensions: ['epub', 'pdf', 'txt', 'md'] }],
+      // Mac'te UTType("txt"/"md") .text ve .markdown'ı da kapsar; Windows süzgeci yalnızca yazılan uzantıları gösterir.
+      filters: [{ name: 'Kitaplar', extensions: ['epub', 'pdf', 'txt', 'text', 'md', 'markdown'] }],
     });
     if (!r.canceled && r.filePaths.length) await ctx.openFiles(r.filePaths);
   },
@@ -211,6 +212,7 @@ function respond(status, data, mime, book = false) {
   return new Response(status === 200 ? body : (body.length ? body : null), { status, headers });
 }
 
+const WIN_DEVICE = /^(con|prn|aux|nul|com\d|lpt\d|conin\$|conout\$)(\..*)?$/i;
 const realRoot = p => { try { return fs.realpathSync(p); } catch { return null; } };
 
 async function handleInk(req) {
@@ -220,6 +222,9 @@ async function handleInk(req) {
     comps = decodeURIComponent(url.pathname).split('/').filter(Boolean);
   } catch { return respond(400, null, 'text/plain'); }
   if (comps.some(c => c.includes('\0'))) return respond(404, null, 'text/plain');
+  // Windows aygıt adları (CON, NUL, COM1…; uzantılı da) her klasörde aygıta gider: bir kitap bağlantısı
+  // "COM1"i okutup iş parçacığını kilitleyemesin. İçe aktarma bu adlarla dosya oluşturmaz.
+  if (process.platform === 'win32' && comps.some(c => WIN_DEVICE.test(c))) return respond(404, null, 'text/plain');
 
   if (comps[0] === 'pdf' && comps.length === 3 && isValidId(comps[1]) && /^[+-]?\d+$/.test(comps[2])) {
     const hs = url.searchParams.get('h');
@@ -242,7 +247,10 @@ async function handleInk(req) {
   }
   // Sembolik bağları çöz: EPUB içindeki bir bağ (ör. "x -> /etc/hosts") ya da ../ kökün dışına çıkamasın.
   const r = realRoot(root);
-  const f = realRoot(file);
+  let f = realRoot(file);
+  // Mac'te (APFS) dosya adları Unicode biçiminden bağımsızdır; NTFS'te değil: Mac'te sıkıştırılmış bir EPUB'da
+  // "Bölüm.xhtml" ayrışık (NFD) kaydedilip OPF'te birleşik (NFC) yazılmış olabilir → öteki biçimi de dene.
+  if (!f && isBook && /[^\x00-\x7f]/.test(file)) f = realRoot(file.normalize('NFC')) || realRoot(file.normalize('NFD'));
   if (!r || !f || !f.startsWith(r + path.sep)) return respond(404, null, 'text/plain');
   let data;
   try { data = await fs.promises.readFile(f); } catch { return respond(404, null, 'text/plain'); }
