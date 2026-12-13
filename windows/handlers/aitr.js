@@ -1,7 +1,7 @@
 // Yapay zekâ ile sayfa çevirisi — ext/Aitr.swift'in birebir karşılığı.
 // Komutlar: aiSetKey, aiKeys, aiTranslate, aiModels, aiCacheGet, aiCachePut.
 // Kullanıcının kendi API anahtarıyla Anthropic, Gemini, OpenAI ya da OpenAI uyumlu başka bir servise ANA SÜREÇTEN
-// (Node fetch) istek atılır. Anahtar renderere hiç verilmez (aiKeys yalnızca true değerli bir harita döndürür).
+// (Electron net.fetch) istek atılır. Anahtar renderere hiç verilmez (aiKeys yalnızca true değerli bir harita döndürür).
 //
 // Anahtar saklama: Mac'te supportDir/ai-keys.json (0600, düz metin). Burada Electron safeStorage (Windows'ta DPAPI)
 // ile şifrelenip supportDir/ai-keys.enc'e yazılır. safeStorage kullanılamıyorsa (ya da macOS'ta geliştirme/test
