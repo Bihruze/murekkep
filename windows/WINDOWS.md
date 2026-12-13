@@ -126,6 +126,7 @@ Kullanım: `ctx.hooks.importBook = async (file, ctx) => {...}`. Klasör izleme (
 | ext/Watch.swift | `watchStatus`, `watchScan`, `watchSet`, `watchPick` (+ `toJS` `added` ve durum iletisi) | `handlers/watch.js` | menü öğesi "İzlenen Klasör…" çekirdekte eklendi, tekrar ekleme |
 | ext/Aitr.swift | `aiCacheGet`, `aiCachePut`, `aiModels`, `aiSetKey`, `aiKeys`, `aiTranslate` | `handlers/aitr.js` | |
 | ext/Focus.swift | (yalnızca menü: Odak Modu ⌘J → `focus`) | — | çekirdekte eklendi |
+| ext/KeepAwake.swift | `keepAwake {on}` → `{supported, held}` | `handlers/keepawake.js` | **yapıldı** — `powerSaveBlocker` `prevent-display-sleep`; küçültülünce bırakır, çıkışta durdurur; testte `KEEPAWAKE: true/false` basar |
 | ext/Shelves.swift, ext/Stats.swift | (yerel komut yok) | — | tamamen `web/features/` |
 
 ## Test düzeneği
