@@ -2,6 +2,9 @@
 // JS köprüsü (komut kayıt sistemi), menü, test düzeneği (--snapshot). Sözleşme: WINDOWS.md
 'use strict';
 const { app, BrowserWindow, Menu, protocol, ipcMain, dialog, shell, screen, session } = require('electron');
+// Çıktı borusu kapanmışsa (terminal kapandı, `| head`) console.log EPIPE fırlatır ve Electron bunu
+// "Uncaught Exception" penceresiyle gösterir. Kapalı boruya yazmayı sessizce yok say.
+for (const st of [process.stdout, process.stderr]) st && st.on && st.on('error', e => { if (!e || e.code !== 'EPIPE') throw e; });
 const fs = require('fs');
 const path = require('path');
 const { fileURLToPath } = require('url');
@@ -426,7 +429,7 @@ function createWindow() {
 }
 
 // ---------- Test düzeneği (Swift: runSnapshot) ----------
-function out(line) { return new Promise(r => process.stdout.write(line + '\n', () => r())); }
+function out(line) { return new Promise(r => { try { process.stdout.write(line + '\n', () => r()); } catch (_) { r(); } }); }
 
 // Yalnızca test (--snapshot): gerçek fare olayları. Sentetik dblclick yerel seçim oluşturmaz; bu yol oluşturur.
 //   --dblclick x,y[,ara_ms]   sol tuşla çift tık (kelime seçimi; iki tık arası varsayılan 60 ms)
