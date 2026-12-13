@@ -114,7 +114,7 @@ Kullanım: `ctx.hooks.importBook = async (file, ctx) => {...}`. Klasör izleme (
 | Swift kaynağı | Komut(lar) | Windows modülü | Not |
 |---|---|---|---|
 | main.swift | `state`, `pick`, `update`, `remove`, `settings`, `sizes`, `external`, `theme`, `widen`, `title`, `drag`, `log`, `kvGet`, `kvSet` | `handlers/core.js` | **yapıldı** |
-| main.swift `importBook`/`convertText` | (kanca) `hooks.importBook` | `handlers/import.js` | **yapıldı** — EPUB açma `yauzl` ile (ditto kuralları: geçersiz UTF-8 ad → MacRoman, `..`/baştaki `/` atılır, `__MACOSX/` ve AppleDouble `._` atlanır, oluşturulamayan adlar atlanır), PDF doğrulama `_pdfutil.pdfMeta`, TXT/MD dönüştürme |
+| main.swift `importBook`/`convertText` | (kanca) `hooks.importBook` | `handlers/import.js` | **yapıldı** — EPUB açma `yauzl` ile (ditto kuralları: geçersiz UTF-8 ad → MacRoman, `..`/baştaki `/` atılır, `__MACOSX/` ve AppleDouble `._` atlanır, oluşturulamayan adlar atlanır; ters bölü `\` ayırıcı sayılır; merkez dizini yok/bozuksa — yarım inmiş dosya — ditto gibi yerel başlıklardan çıkarılır), PDF doğrulama `_pdfutil.pdfMeta`, TXT/MD dönüştürme |
 | main.swift `InkScheme.render`, `pdfInfo`, `pdfText`, `pdfSearch` | (kanca) `hooks.pdfPage`, `pdfInfo`, `pdfText`, `pdfSearch` | `handlers/pdf.js` | `pdfInfo` hata: `throw 'PDF açılamadı'` |
 | main.swift | `speak`, `voices`, `stopSpeak` (+ bitince `toJS({type:'spoken'})`) | `handlers/speech.js` | |
 | main.swift `PageFlip` | `flip`, `flipGo` | `handlers/flip.js` | şimdilik çekirdekte yer tutucu (true) |
