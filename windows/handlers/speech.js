@@ -11,27 +11,32 @@ const { BrowserWindow } = require('electron');
 const PAGE_JS = `(() => {
   if (window.__say) return true;
   const ss = window.speechSynthesis;
-  let gen = 0, keep = [];
+  let gen = 0, keep = [], waited = false;
+  // Ses listesi ilk kez boşsa 2 sn 'voiceschanged' beklenir; sonra beklenmez (Linux'ta hiç ses yoksa her okuma
+  // denemesi saniyelerce gecikmesin — ses sonradan gelirse getVoices() zaten dolu döner).
   window.__voices = () => new Promise(res => {
     const now = ss.getVoices();
-    if (now.length) return res(dump(now));
+    if (now.length || waited) return res(dump(now));
     let done = false;
-    const fin = () => { if (!done) { done = true; res(dump(ss.getVoices())); } };
+    const fin = () => { if (!done) { done = true; waited = true; res(dump(ss.getVoices())); } };
     ss.addEventListener('voiceschanged', fin, { once: true });
     setTimeout(fin, 2000);
   });
   const dump = vs => vs.map(v => ({ id: v.voiceURI, name: v.name, lang: v.lang, local: v.localService, def: v.default }));
   window.__stop = () => { gen++; keep = []; ss.cancel(); return true; };
-  window.__say = (chunks, voiceURI, lang, rate, volume) => {
+  // startMs > 0: ilk parça bu sürede başlamazsa (Linux'ta speech-dispatcher yanıt vermiyor) 'error:no-start'.
+  window.__say = (chunks, voiceURI, lang, rate, volume, startMs) => {
     const my = ++gen;
     ss.cancel();
     const voice = voiceURI ? ss.getVoices().find(v => v.voiceURI === voiceURI) : null;
     return new Promise(res => {
-      let i = 0;
+      let i = 0, started = !startMs;
+      if (startMs) setTimeout(() => { if (!started && my === gen) { gen++; keep = []; ss.cancel(); res('error:no-start'); } }, startMs);
       const next = () => {
         if (my !== gen) return res('cancel');
         if (i >= chunks.length) return res('end');
         const u = new SpeechSynthesisUtterance(chunks[i++]);
+        u.onstart = () => { started = true; };
         if (voice) u.voice = voice;
         u.lang = voice ? voice.lang : lang;
         u.rate = rate;
@@ -132,6 +137,18 @@ module.exports = (reg, ctx) => {
   }
 
   let gen = 0;   // her speak/stopSpeak bir öncekini geçersiz kılar
+  const linux = ctx.platform === 'linux';
+  const NO_VOICE = 'Sesli okuma başlatılamadı: bu dil için yüklü bir ses bulunamadı ya da ses motoru yanıt vermedi.'
+    + (linux ? ' Linux’ta speech-dispatcher ve bir ses motoru (ör. espeak-ng) kurulu olmalı; kurduktan sonra uygulamayı yeniden başlat.' : '');
+  // Okuma başlamadı: ileti + okuma düğmesi kapansın (web/app.js 'speakError'; takılı "okuyor" durumu kalmasın).
+  const fail = () => ctx.toJS({ type: 'speakError', message: NO_VOICE });
+
+  /** Herhangi bir dilde en az bir ses var mı? */
+  async function anyVoice() {
+    const w = await page();
+    const all = await w.webContents.executeJavaScript('window.__voices()', true);
+    return Array.isArray(all) && all.length > 0;
+  }
 
   async function stop() {
     gen++;
@@ -154,16 +171,18 @@ module.exports = (reg, ctx) => {
     let vlang = lang;
     if (!list.length) { list = await voicesFor('tr-TR', null); vlang = 'tr-TR'; }   // Swift: ?? AVSpeechSynthesisVoice("tr-TR")
     if (my !== gen) return true;   // bu arada yeni bir speak/stopSpeak geldi
+    // Linux: speech-dispatcher yoksa hiç ses yoktur; Chromium sesi sessizce yutar (olay gelmez) → hemen söyle.
+    if (linux && !list.length && !(await anyVoice())) { if (my === gen) fail(); return true; }
     const v = list[0];
     const w = await page();
-    const call = `window.__say(${JSON.stringify(chunk(text))}, ${JSON.stringify(v ? v.id : null)}, ${JSON.stringify(v ? v.lang : vlang)}, ${rate}, ${ctx.testing ? 0.15 : 1})`;   // testte kısık
+    const call = `window.__say(${JSON.stringify(chunk(text))}, ${JSON.stringify(v ? v.id : null)}, ${JSON.stringify(v ? v.lang : vlang)}, ${rate}, ${ctx.testing ? 0.15 : 1}, ${linux ? 10000 : 0})`;   // testte kısık
     // Yanıtı beklemeden döner (Swift: synth.speak + replyHandler(true)); bitiş ayrıca bildirilir.
     w.webContents.executeJavaScript(call, true).then(r => {
       if (r === 'end' && my === gen) ctx.toJS({ type: 'spoken' });   // Swift: didFinish
       else if (typeof r === 'string' && r.startsWith('error:')) {
         // Ör. Windows'ta bu dil için SAPI sesi yok ("synthesis-failed"): sessizce takılı kalmasın, kullanıcıya söyle.
         console.error('speak:', r);
-        if (my === gen) ctx.toJS({ type: 'error', message: 'Sesli okuma başlatılamadı: bu dil için yüklü bir ses bulunamadı ya da ses motoru yanıt vermedi.' });
+        if (my === gen) fail();
       }
     }, e => { if (my === gen) console.error('speak:', e); });
     return true;

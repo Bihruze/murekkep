@@ -20,6 +20,7 @@ const maxDepth = 3;            // alt klasör derinliği
 const maxEntries = 100000;     // tek taramada bakılacak en çok öğe
 const settle = 2.0;            // bu kadar saniyedir değişmeyen dosya "inmiş" sayılır
 const debounce = 1.5;
+const maxLinuxDirs = 2000;     // Linux: en çok bu kadar klasör izlenir (inotify)
 const win32 = process.platform === 'win32';
 const transientCodes = new Set(['EBUSY', 'EPERM', 'EACCES', 'EAGAIN', 'EMFILE', 'ENFILE', 'ETIMEDOUT', 'EIO', 'UNKNOWN']);
 
@@ -115,6 +116,7 @@ module.exports = (reg, ctx) => {
     stopWatcher();
     root = canonical(p);
     if (!isDirectory(root)) return;            // klasör yok: periyodik tarama geri gelince kurar
+    if (ctx.platform === 'linux') { watcher = linuxWatcher(root); return; }
     try {
       const w = fs.watch(root, { recursive: true, persistent: false }, (_type, name) => {
         if (name == null || relevant(path.join(root, String(name)))) schedule(debounce);
@@ -126,6 +128,61 @@ module.exports = (reg, ctx) => {
     } catch {
       watcher = null;                           // desteklenmiyor: yalnızca periyodik tarama
     }
+  }
+
+  /** Linux: Node'un özyinelemeli fs.watch'u (inotify) tüm ağacı derinlik sınırı olmadan, gizli klasörler (.git,
+   *  .cache…) dahil açılışta eşzamanlı dolaşır ve her klasöre bir inotify izi koyar: ev klasörü gibi büyük bir seçimde
+   *  arayüz donar ya da fs.inotify.max_user_watches dolar (ENOSPC). Burada yalnızca taranan klasörler (kök + maxDepth,
+   *  gizliler ve kitap/uygulama klasörleri hariç; en çok maxLinuxDirs) özyinelemesiz izlenir; her taramadan sonra
+   *  liste yenilenir (yeni alt klasörler eklenir). Kök izi koparsa (klasör silindi) periyodik tarama yeniden kurar. */
+  function linuxWatcher(top) {
+    const dirs = new Map();                     // klasör → FSWatcher
+    let closed = false;
+    const self = {
+      close() { closed = true; for (const w of dirs.values()) { try { w.close(); } catch {} } dirs.clear(); },
+      refresh() {
+        if (closed) return;
+        const want = new Set(), skip = canonical(ctx.supportDir);
+        let n = 0;
+        const walk = (dir, level) => {
+          if (want.size >= maxLinuxDirs) return;
+          want.add(dir);
+          if (level >= maxDepth) return;
+          let ents;
+          try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+          for (const e of ents) {
+            if (++n > maxEntries || want.size >= maxLinuxDirs) return;
+            if (!e.isDirectory() || e.name.startsWith('.')) continue;
+            const ext = extOf(e.name), full = path.join(dir, e.name);
+            if (partialExts.has(ext) || bookExts.has(ext) || ext === 'app' || full === skip) continue;
+            walk(full, level + 1);
+          }
+        };
+        walk(top, 0);
+        for (const [d, w] of dirs) if (!want.has(d)) { try { w.close(); } catch {} dirs.delete(d); }
+        for (const d of want) {
+          if (dirs.has(d)) continue;
+          try {
+            const w = fs.watch(d, { persistent: false }, (_type, name) => {
+              if (name == null || relevant(path.join(d, String(name)))) schedule(debounce);
+            });
+            w.on('error', () => {
+              try { w.close(); } catch {}
+              if (dirs.get(d) === w) dirs.delete(d);
+              if (d === top && watcher === self) { stopWatcher(); schedule(debounce); }   // kök gitti
+              else schedule(debounce);
+            });
+            dirs.set(d, w);
+          } catch (e) {
+            if (d === top) { self.close(); if (watcher === self) watcher = null; return; }   // kök izlenemiyor: yalnızca tarama
+            if (e && e.code === 'ENOSPC') break;   // inotify sınırı: kalanlar periyodik taramayla
+          }
+        }
+      },
+      get size() { return dirs.size; },
+    };
+    self.refresh();
+    return dirs.size ? self : null;
   }
 
   function stopWatcher() {
@@ -328,6 +385,7 @@ module.exports = (reg, ctx) => {
 
   function finish(g, added, failed, retry) {
     scanning = false;
+    if (watcher && typeof watcher.refresh === 'function') { try { watcher.refresh(); } catch {} }   // Linux: yeni alt klasörler
     const current = g === gen && curPath() != null;
     if (current) store.kv['watch.lastScan'] = Date.now() / 1000;
     store.save();

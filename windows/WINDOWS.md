@@ -146,6 +146,7 @@ MUREKKEP_HOME=/tmp/murekkep-test npx electron . \
 - Testte **her zaman** `MUREKKEP_HOME` ver: vermezsen Mac'te kullanıcının gerçek verisi (`~/Library/Application Support/Murekkep`) kullanılır. Chromium'un kendi verisi `supportDir/electron/` altına gider.
 - `--keys "Ctrl+=,Space,Ctrl+Alt+-,RightClick,Ctrl+WheelUp"`: `--js`'ten sonra gerçek giriş olayları gönderir (`sendInputEvent`), ardından `--js2` kodu çalışır (sonucu okumak için). Mac'te menü kısayolları bu yoldan tetiklenmez (yalnızca sayfaya ulaşan tuşlar denenir).
 - `--fakewin`: sayfa `navigator.platform`'u `Win32` görür (preload.js) — Mac'te Windows kısayol yazımını denemek için.
+- `--fakelinux`: sayfa `navigator.platform`'u `Linux x86_64` görür ve `ctx.platform === 'linux'` olur (modüllerin Linux dalları: sesli okuma hata yolu, klasör izleme, API anahtarı notu). `process.platform`'a bağlı gerçek Linux kodu (Chromium anahtarları, pencere simgesi, safeStorage) Mac'te çalışmaz.
 - Yerel olmayan bir köprü komutunu denemek için `--js "(async()=>{ App.api('log',{msg: JSON.stringify(await App.api('komut',{…}))}); return 1 })()"`.
 
 ## Paketleme
@@ -174,6 +175,20 @@ MUREKKEP_HOME=/tmp/murekkep-test npx electron . \
 - Kitapların ve ayarların `%APPDATA%\Murekkep` klasöründe durur; kaldırınca silinmez.
 - Kaldırma: Ayarlar → Uygulamalar → Mürekkep → Kaldır.
 - Yeni npm bağımlılığı `dependencies`'e girer (çalışma zamanı), yalnızca yaygın/güvenilir paketler.
+
+## Linux (çalışma zamanı)
+
+Aynı kod Linux'ta da çalışır; farklar:
+- Veri: `~/.config/Murekkep` (`$XDG_CONFIG_HOME/Murekkep`); `MUREKKEP_HOME` yine geçerli.
+- Dosya açma: masaüstü girdisi (`Exec=… %U` / `%F`) dosyaları yol ya da `file://` adresi olarak verir; ikisi de kabul edilir (ilk örnek ve `second-instance`). `open-file` olayı Linux'ta yok.
+- `ink://`: Linux dosya sistemleri büyük/küçük harfe duyarlı. Birebir bulunamayan kitap dosyası harf büyüklüğü ve Unicode biçiminden bağımsız (tek eşleşme varsa) aranır. Windows aygıt adı engeli yalnızca Windows'ta.
+- API anahtarları: `safeStorage` yalnızca gerçek bir anahtar deposu (libsecret / KWallet) seçildiyse kullanılır; `basic_text`/`unknown` → düz `ai-keys.json` (0600) ve ayar panelinde açık not (`aiKeyStorage` komutu; Mac/Windows'ta not boş). Depo bir oturumda yoksa `ai-keys.enc` silinmez; o sırada silinen anahtar düz dosyada `''` işaretiyle tutulur (birleştirmede dirilmez). Çözülemeyen `ai-keys.enc` (depo değişti) üstüne yazılmadan `ai-keys.enc.bad-<zaman>` olarak saklanır (bu her platformda).
+- Sesli okuma: Chromium speech-dispatcher'ı yalnızca `--enable-speech-dispatcher` ile kullanır (main.js ekler). Hiç ses yoksa ya da ilk parça 10 sn'de başlamazsa `{type:'speakError'}` → toast + okuma düğmesi kapanır. Ses için `speech-dispatcher` ve bir motor (ör. `espeak-ng`) kurulu olmalı.
+- Klasör izleme: Node'un özyinelemeli `fs.watch`'u Linux'ta tüm ağacı (gizliler dahil) eşzamanlı dolaşıp her klasöre inotify izi koyar; bunun yerine yalnızca taranan klasörler (kök + 3 düzey, en çok 2000) özyinelemesiz izlenir, her taramadan sonra yenilenir; periyodik tarama yine yedek.
+- Yazı tipleri (web/app.js, yalnızca `IS_LINUX`): Charter/Iowan/New York/Georgia/Palatino/Avenir bu bilgisayarda (ya da özgür eşdeğeri: Bitstream Charter, Charis SIL, Gelasio, TeX Gyre Pagella, P052…) yoksa listeden kalkar; seçili yazı tipi kalktıysa Literata kullanılır (ayar değişmez). Arayüz yazısı Literata'ya düşer.
+- Pencere simgesi: `icon:` paketlenmişse `resources/icon.png`, geliştirmede `build/icon.png` (paketleme bu dosyayı `resources/`'a koymalı).
+- `--no-sandbox` kodda hiçbir zaman eklenmez. Wayland/X11 seçimi Electron 45'te varsayılan olarak otomatik; GPU sorunu olan makinede kullanıcı `--disable-gpu` verebilir.
+- `shell.openExternal` başarısız olursa (xdg-open / varsayılan tarayıcı yok) toast gösterilir. Notları dışa aktarmada XDG Belgeler klasörü yoksa ev klasörü önerilir.
 
 ## Bilinen farklar / notlar
 
