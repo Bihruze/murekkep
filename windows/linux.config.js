@@ -12,4 +12,6 @@ module.exports = {
   ...base,
   productName: 'Murekkep',
   extraMetadata: { homepage: 'https://github.com/Bihruze/murekkep' },
+  // Linux pencere simgesi (X11): main.js paketli sürümde process.resourcesPath/icon.png dosyasını okur.
+  extraResources: [...(base.extraResources || []), { from: 'build/icon.png', to: 'icon.png' }],
 };
