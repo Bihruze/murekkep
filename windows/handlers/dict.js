@@ -85,6 +85,8 @@ module.exports = (reg, ctx) => {
     const out = [];
     const add = s => { if (s && s.length >= 2 && !out.includes(s)) out.push(s); };
     let m;
+    const ves = /^(.+)ves$/.exec(w);   // shelves → shelf, leaves → leaf (önce); knives → knife (en sonda)
+    if (ves) add(ves[1] + 'f');
     if ((m = /^(.+)ies$/.exec(w))) add(m[1] + 'y');
     if ((m = /^(.+)ied$/.exec(w))) add(m[1] + 'y');
     if ((m = /^(.+)ier$/.exec(w))) add(m[1] + 'y');
@@ -97,6 +99,7 @@ module.exports = (reg, ctx) => {
         if (suf === 'ing' || suf === 'ed' || suf === 'er' || suf === 'est') add(stem + 'e');
       }
     }
+    if (ves) add(ves[1] + 'fe');
     return out;
   }
 
