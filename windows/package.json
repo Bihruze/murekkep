@@ -1,7 +1,7 @@
 {
   "name": "murekkep",
   "productName": "Mürekkep",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "E-ink görünümlü kitap okuyucu (EPUB, PDF, TXT, MD, MOBI/AZW3, FB2, DOCX, ODT, RTF, HTML, CBZ) — Windows sürümü",
   "license": "MIT",
   "desktopName": "murekkep.desktop",
