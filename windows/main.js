@@ -13,14 +13,16 @@ function arg(name) {
 }
 const VALUE_FLAGS = new Set(['--open', '--snapshot', '--delay', '--width', '--js', '--flipdemo']);
 const BOOK_EXTS = new Set(['.epub', '.pdf', '.txt', '.text', '.md', '.markdown']);
-/** Komut satırındaki kitap dosyaları (Windows'ta "Birlikte aç" / dosya ilişkilendirme bu yoldan gelir). */
-function bookArgs(list) {
+/** Komut satırındaki kitap dosyaları (Windows'ta "Birlikte aç" / dosya ilişkilendirme bu yoldan gelir).
+ *  cwd: göreli yolların çözüleceği klasör (ikinci örnekte o örneğin çalışma klasörü, bizimki değil). */
+function bookArgs(list, cwd = process.cwd()) {
   const out = [];
   for (let i = 1; i < list.length; i++) {
     const a = list[i];
     if (VALUE_FLAGS.has(a)) { i++; continue; }
     if (a.startsWith('-')) continue;
-    if (BOOK_EXTS.has(path.extname(a).toLowerCase()) && fs.existsSync(a)) out.push(path.resolve(a));
+    const p = path.resolve(cwd, a);
+    if (BOOK_EXTS.has(path.extname(a).toLowerCase()) && fs.existsSync(p)) out.push(p);
   }
   return out;
 }
@@ -363,8 +365,8 @@ function openOrQueue(paths) {
   if (ctx.ready && win) ctx.openFiles(paths); else ctx.pending.push(...paths);
 }
 app.on('open-file', (e, p) => { e.preventDefault(); openOrQueue([p]); });   // macOS
-app.on('second-instance', (_e, list) => {
-  openOrQueue(bookArgs(list));
+app.on('second-instance', (_e, list, cwd) => {
+  openOrQueue(bookArgs(list, typeof cwd === 'string' && cwd ? cwd : undefined));
   if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
 });
 
