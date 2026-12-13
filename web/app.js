@@ -651,7 +651,7 @@ function setupDoc() {
   doc.addEventListener('wheel', onWheel, { passive: false });
   doc.addEventListener('mousemove', e => { onHover(e.clientY + frame.offsetTop); updateEdge(e.clientX); });
   doc.addEventListener('mouseleave', () => updateEdge(null));
-  doc.addEventListener('dblclick', cancelClick);
+  doc.addEventListener('dblclick', () => cancelClick(true));
   frame.contentWindow.addEventListener('scroll', onScroll, { passive: true });
   emit('doc', doc);
 }
@@ -712,7 +712,11 @@ pre{white-space:pre-wrap!important;text-align:left!important}
 pre[data-ink-verse]{font-family:${ff || 'inherit'}!important;font-style:normal!important;font-size:1em!important}
 ${S.dark ? '' : `body{background-color:${paper}!important;box-shadow:0 0 0 100000px ${paper}!important}`}
 table{max-width:100%!important}
-::selection{background:${ink}!important;color:${paper}!important;-webkit-text-fill-color:${paper}!important}
+:root ::selection,::selection{background:${ink}!important;color:${paper}!important;-webkit-text-fill-color:${paper}!important}
+/* Kitabın kendi CSS'i seçimi, tıklamayı ya da sürüklemeyi kapatmasın (kopya korumalı EPUB'lar: user-select:none) */
+:root,:root body{pointer-events:auto!important}
+:root body,:root body *{-webkit-user-select:text!important;user-select:text!important}
+:root body a[href],:root body img{-webkit-user-drag:none!important}
 ${cur.vert ? 'html,body{writing-mode:horizontal-tb!important;-webkit-writing-mode:horizontal-tb!important}' : ''}
 ${cur.rtl ? 'html,body{direction:ltr!important} body>*:not([dir]){direction:rtl}' : ''}
 ${scroll ? `html{height:auto!important;min-height:100%!important;overflow-x:hidden!important;overflow-y:auto!important}
@@ -1834,6 +1838,7 @@ function onFrameClick(e) {
     if (e.clientY <= bottom && e.clientY >= bottom - NEXT_H && Math.abs(e.clientX - cur.vw / 2) <= NEXT_W / 2) { cur.moved = true; showChapter(cur.idx + 1, {}); return; }
   }
   clearTimeout(clickT);
+  if (e.detail <= 1) lastTextClick = null;   // yeni tek tık: önceki tıklamanın menü değişikliği artık geri alınmaz
   if (e.detail > 1) return;   // çift tıklama: kelime seçilir (anlamı çıkar), sayfa çevrilmez, menü açılmaz
   if (String(frame.contentWindow.getSelection()).trim()) return;
   textClick(e.clientX);
@@ -1847,6 +1852,7 @@ function edgeW() {
   return Math.round(Math.max(28, Math.min(((cur && cur.padH) || 40) - 6, w * 0.2)));
 }
 function textClick(x) {
+  lastTextClick = null;
   if (panelOpen()) { closePanels(); reader.classList.remove('bar'); return; }
   const w = (cur && cur.vw) || frame.clientWidth, ew = edgeW();
   if (cur && !cur.scroll && !cur.pdf) {
@@ -1854,9 +1860,20 @@ function textClick(x) {
     if (x > w - ew) return next();
   }
   clearTimeout(clickT);
-  clickT = setTimeout(() => reader.classList.toggle('bar'), 260);
+  const t = { at: Date.now() };
+  clickT = setTimeout(() => { reader.classList.toggle('bar'); t.fired = true; }, 260);
+  lastTextClick = t;
 }
-function cancelClick() { clearTimeout(clickT); }
+// Çift tıklamada bekleyen menü açma/kapama iptal edilir. İnsan çift tıklaması 260 ms'den yavaş olabilir
+// (Windows'ta sistem sınırı varsayılan 500 ms): ilk tık menüyü çoktan değiştirdiyse dblclick onu geri alır.
+let lastTextClick = null;
+function cancelClick(undo) {
+  clearTimeout(clickT);
+  if (undo !== true) return;
+  const t = lastTextClick;
+  lastTextClick = null;
+  if (t && t.fired && Date.now() - t.at < 1500) reader.classList.toggle('bar');
+}
 // Kenara gelince hafif bir ‹ › oku: sayfanın oradan çevrildiğini gösterir.
 const edgeL = h('div', { class: 'edge-hint l' }, '‹'), edgeR = h('div', { class: 'edge-hint r' }, '›');
 $('#stage').append(edgeL, edgeR);

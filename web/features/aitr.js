@@ -173,7 +173,7 @@
     if (e.detail > 1 || e.target.closest('button') || String(getSelection()).trim()) return;
     App.textClick(e.clientX - sheet.getBoundingClientRect().left);
   });
-  sheet.addEventListener('dblclick', () => App.cancelClick());
+  sheet.addEventListener('dblclick', () => App.cancelClick(true));
   sheet.addEventListener('mousemove', e => App.updateEdge(e.clientX - sheet.getBoundingClientRect().left));
   sheet.addEventListener('mouseleave', () => App.updateEdge(null));
   // Kitaptaki gibi: tekerlek / iki parmak kaydırma sayfayı çevirir (taşan çeviri kendi içinde kayar).
