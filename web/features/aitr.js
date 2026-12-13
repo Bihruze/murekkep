@@ -172,6 +172,17 @@
   sheet.addEventListener('dblclick', () => App.cancelClick());
   sheet.addEventListener('mousemove', e => App.updateEdge(e.clientX - sheet.getBoundingClientRect().left));
   sheet.addEventListener('mouseleave', () => App.updateEdge(null));
+  // Kitaptaki gibi: tekerlek / iki parmak kaydırma sayfayı çevirir (taşan çeviri kendi içinde kayar).
+  let wheelLast = 0;
+  sheet.addEventListener('wheel', e => {
+    const cur = App.cur;
+    if (!on || !cur || cur.pdf || sheet.scrollHeight > sheet.clientHeight + 1) return;
+    e.preventDefault();
+    const now = Date.now(), gap = now - wheelLast, d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    wheelLast = now;
+    if (gap < 160 || Math.abs(d) < 4) return;
+    if (d > 0) App.next(); else App.prev();
+  }, { passive: false });
   let on = false, seq = 0;
   const inflight = new Map();   // paragraf anahtarı → istek sözü (aynı paragraf iki kez gönderilmesin)
 
@@ -186,7 +197,7 @@
     Object.assign(body.style, {
       fontFamily: cs ? cs.fontFamily : '', fontSize: baseFs + 'px', lineHeight: cs ? cs.lineHeight : '',
       webkitTextStroke: cs ? cs.webkitTextStroke : '', textAlign: ps ? ps.textAlign : 'justify',
-      padding: `${padT}px ${padH}px ${padB}px`, columnCount: two ? 2 : 1, columnGap: 2 * padH + 'px',
+      padding: `${padT}px ${padH}px ${padB}px`, columnCount: two ? 2 : 1, columnGap: 2 * padH + 'px', height: '',
     });
     body.classList.remove('flow');
   }
@@ -195,7 +206,12 @@
     const over = () => body.scrollWidth > body.clientWidth + 2 || body.scrollHeight > body.clientHeight + 2;
     body.style.fontSize = baseFs + 'px';
     for (let f = 0.96; over() && f >= 0.82; f -= 0.035) body.style.fontSize = (baseFs * f).toFixed(2) + 'px';
-    if (over()) body.classList.add('flow');
+    // Sığmadı: sütunlar (WebKit'te yükseklik serbestken bile) yana taşar; yüksekliği taşma bitene dek büyüt, sayfa kayar.
+    if (over()) {
+      body.classList.add('flow');
+      const h0 = sheet.clientHeight, step = Math.max(40, Math.round(h0 * 0.08));
+      for (let hh = h0, i = 0; body.scrollWidth > body.clientWidth + 2 && i < 80; i++) body.style.height = (hh += step) + 'px';
+    }
     sheet.scrollTop = 0;
   }
   function setFoot(...kids) { foot.replaceChildren(...kids); foot.classList.toggle('hidden', !kids.length); }
@@ -615,7 +631,7 @@
       if (App.cur !== cur || on) return;
       const c = cfg(), blocks = pageBlocks();
       const n = blocks.filter(b => store.map[pkey(c, b.text)]).length;
-      mark.textContent = !n ? '' : n === blocks.length ? '文 Çevrildi' : `文 Kısmen çevrildi (${n}/${blocks.length})`;
+      mark.textContent = !n ? '' : n === blocks.length ? '文 Çevrildi' : innerWidth < 700 ? `文 ${n}/${blocks.length}` : `文 Kısmen çevrildi (${n}/${blocks.length})`;
       mark.classList.toggle('hidden', !n);
     }, 250);
   }
@@ -627,6 +643,12 @@
     else if (on) show(false);
   });
   App.on('frameclick', () => closePop());
+  // Esc önce çeviriyi kapatır (üst çubuk ya da panel açıksa önce onlar kapanır), sonra kitap rafına döner.
+  App.on('key', e => {
+    if (e.key !== 'Escape' || !on || App.panelOpen() || App.reader.classList.contains('bar') || !pop.classList.contains('hidden')) return false;
+    show(false);
+    return true;
+  });
 
   // ---------- ayarlar ----------
   let prefsBox = null;

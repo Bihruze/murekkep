@@ -246,10 +246,11 @@
     doc.addEventListener('selectionchange', () => { clearTimeout(timer); timer = setTimeout(check, 350); });
     doc.addEventListener('dblclick', () => { clearTimeout(timer); timer = setTimeout(check, 0); });   // çift tık: anlam hemen
     doc.addEventListener('mousedown', e => { if (e.button === 0) closeSel(); });
-    doc.addEventListener('scroll', () => { hideBtn(); closeSel(); }, true);
+    doc.addEventListener('scroll', () => { hideBtn(); closeSel(); if (bar.classList.contains('at-word')) hide(); }, true);   // kelime kaydı: kart kelimeden kopmasın
   });
   document.addEventListener('mousedown', e => { if (!spop.classList.contains('hidden') && !spop.contains(e.target) && e.target !== sbtn) closeSel(); }, true);
   App.on('key', e => { if (!spop.classList.contains('hidden') && e.key === 'Escape') { closeSel(); return true; } });
+  App.on('key', e => { if (e.key === 'Escape' && !bar.classList.contains('hidden')) { hide(); return true; } });   // Esc önce kartı kapatır, kitap rafına atmaz
   window.addEventListener('resize', () => { hideBtn(); closeSel(); });
   App.on('page', () => { hide(); hideBtn(); closeSel(); });
   App.on('close', () => { hide(); hideBtn(); closeSel(); });
