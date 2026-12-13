@@ -11,7 +11,7 @@ function arg(name) {
   const i = argv.indexOf(name);
   return i >= 0 && i + 1 < argv.length ? argv[i + 1] : null;
 }
-const VALUE_FLAGS = new Set(['--open', '--snapshot', '--delay', '--width', '--js', '--flipdemo']);
+const VALUE_FLAGS = new Set(['--open', '--snapshot', '--delay', '--width', '--js', '--flipdemo', '--dblclick', '--drag', '--rclick', '--dbltap', '--longpress', '--click']);
 const BOOK_EXTS = new Set(['.epub', '.pdf', '.txt', '.text', '.md', '.markdown']);
 /** Komut satırındaki kitap dosyaları (Windows'ta "Birlikte aç" / dosya ilişkilendirme bu yoldan gelir). */
 function bookArgs(list) {
@@ -327,6 +327,43 @@ function createWindow() {
 // ---------- Test düzeneği (Swift: runSnapshot) ----------
 function out(line) { return new Promise(r => process.stdout.write(line + '\n', () => r())); }
 
+// Yalnızca test (--snapshot): gerçek fare olayları. Sentetik dblclick yerel seçim oluşturmaz; bu yol oluşturur.
+//   --dblclick x,y[,ara_ms]   sol tuşla çift tık (kelime seçimi; iki tık arası varsayılan 60 ms)
+//   --drag x1,y1,x2,y2        sürükleyerek seçim      --rclick x,y   sağ tık (sözlük)
+//   --click x,y               en sonda tek sol tık (ör. seçimin üstündeki düğme)
+//   --dbltap x,y / --longpress x,y   dokunmatik çift dokunuş / uzun basma (CDP)
+async function testMouse(wc) {
+  const nums = a => { const v = (arg(a) || '').split(',').map(Number); return v.length >= 2 && v.every(Number.isFinite) ? v : null; };
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const send = (type, x, y, button, clickCount) => wc.sendInputEvent({ type, x, y, button, clickCount });
+  const d = nums('--dblclick'), g = nums('--drag'), r = nums('--rclick'), t = nums('--dbltap'), lp = nums('--longpress'), c = nums('--click');
+  if (!d && !g && !r && !t && !lp && !c) return;
+  if (t || lp) {   // dokunmatik ekran (CDP Input.synthesizeTapGesture)
+    const [x, y] = t || lp;
+    try {
+      wc.debugger.attach('1.3');
+      await wc.debugger.sendCommand('Input.synthesizeTapGesture', { x, y, tapCount: t ? 2 : 1, duration: t ? 50 : 900, gestureSourceType: 'touch' });
+    } catch (e) { await out('TAP: ' + ((e && e.message) || e)); }
+  }
+  if (d) {
+    const [x, y, gap = 60] = d;
+    send('mouseMove', x, y);
+    const jig = (dx, held) => wc.sendInputEvent({ type: 'mouseMove', x: x + dx, y, ...(held ? { button: 'left', modifiers: ['leftButtonDown'] } : {}) });
+    send('mouseDown', x, y, 'left', 1); await wait(15); jig(1, true); await wait(15); send('mouseUp', x + 1, y, 'left', 1);
+    jig(1); await wait(gap); jig(0);
+    send('mouseDown', x, y, 'left', 2); await wait(15); jig(1, true); await wait(15); send('mouseUp', x + 1, y, 'left', 2); jig(1);
+  }
+  if (g) {
+    const [x1, y1, x2, y2] = g;
+    send('mouseMove', x1, y1); send('mouseDown', x1, y1, 'left', 1);
+    for (let i = 1; i <= 8; i++) { await wait(20); wc.sendInputEvent({ type: 'mouseMove', x: x1 + (x2 - x1) * i / 8, y: y1 + (y2 - y1) * i / 8, button: 'left', modifiers: ['leftButtonDown'] }); }
+    send('mouseUp', x2, y2, 'left', 1);
+  }
+  if (r) { const [x, y] = r; send('mouseMove', x, y); send('mouseDown', x, y, 'right', 1); await wait(30); send('mouseUp', x, y, 'right', 1); }
+  if (c) { const [x, y] = c; await wait(700); send('mouseMove', x, y); send('mouseDown', x, y, 'left', 1); await wait(30); send('mouseUp', x, y, 'left', 1); }
+  await wait(1200);
+}
+
 function runSnapshot(file, delay, js) {
   const wc = win.webContents;
   const watchdog = setTimeout(async () => { await out('SNAPSHOT: zaman aşımı'); app.exit(1); }, (delay + 30) * 1000);
@@ -339,6 +376,7 @@ function runSnapshot(file, delay, js) {
         try { await wc.executeJavaScript(js, true); } catch (e) { await out('JSERR: ' + ((e && e.message) || e)); }
         await new Promise(r => setTimeout(r, 1200));
       }
+      await testMouse(wc);
       let dbg;
       try { dbg = await wc.executeJavaScript('App.debug()'); } catch (e) { dbg = (e && e.message) || String(e); }
       await out('DEBUG: ' + (typeof dbg === 'string' ? dbg : JSON.stringify(dbg)));
