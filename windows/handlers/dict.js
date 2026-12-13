@@ -60,12 +60,13 @@ module.exports = (reg, ctx) => {
         // "ran" → "(bak.) run." : gönderilen maddeyi de ekle
         const m = t && /^\(bak\.\)\s*([^.;,()]+?)\.?$/.exec(t);
         if (m) { const to = get(fdEn, enLower(m[1].trim())); if (to) t = `(bak.) ${m[1].trim()} — ${to}`; }
-        return t;
+        // Kaynaktaki bozuk parantez: "(çoğ.) shelves) raf" → "(çoğ. shelves) raf" (461 madde)
+        return t && t.replace(/\(çoğ\.\)\s*([^()]*?)\)/g, '(çoğ. $1)');
       } },
       { name: 'Vikisözlük İngilizce–Türkçe', lang: 'en', define: term => get(entr, enLower(term)) },
       { name: 'Türkçe Sözlük (Vikisözlük)', lang: 'tr', define: term => get(trdef, trLower(term)) },
       { name: 'Vikisözlük Türkçe–İngilizce', lang: 'tr', define: term => get(tren, trLower(term)) },
-      { name: 'FreeDict İngilizce–Türkçe', lang: 'tr', define: term => get(fdTr, trLower(term)) },
+      { name: 'FreeDict İngilizce–Türkçe', lang: 'tr', rev: true, define: term => get(fdTr, trLower(term)) },   // ters dizin: zayıf
     ];
   }
 
@@ -75,8 +76,13 @@ module.exports = (reg, ctx) => {
     return chars(t) > MAX_DEF ? [...t].slice(0, MAX_DEF).join('') + '…' : t;
   }
 
+  // Bazı EPUB'lar dili üç harfle ("eng", "tur") ya da adıyla ("English") yazar. Mac'te sözlük dilden bağımsız
+  // aradığı için sorun olmaz; burada yerleşik sözlük dile göre seçildiğinden iki harfli koda indir.
+  const LANG3 = { eng: 'en', tur: 'tr', english: 'en', turkish: 'tr', 'türkçe': 'tr', 'i̇ngilizce': 'en', 'ingilizce': 'en',
+    fre: 'fr', fra: 'fr', ger: 'de', deu: 'de', spa: 'es', ita: 'it', por: 'pt', rus: 'ru', dut: 'nl', nld: 'nl', lat: 'la' };
+  const norm = b => (Object.prototype.hasOwnProperty.call(LANG3, b) ? LANG3[b] : b);
   function baseLangTr(lang) {
-    const b = String(lang || '').toLowerCase().split(/[-_]/)[0] || '';
+    const b = norm(String(lang || '').trim().toLowerCase().split(/[-_]/)[0] || '');
     return b || 'tr';
   }
 
@@ -85,6 +91,8 @@ module.exports = (reg, ctx) => {
     const out = [];
     const add = s => { if (s && s.length >= 2 && !out.includes(s)) out.push(s); };
     let m;
+    const ves = /^(.+)ves$/.exec(w);   // shelves → shelf, leaves → leaf (önce); knives → knife (en sonda)
+    if (ves) add(ves[1] + 'f');
     if ((m = /^(.+)ies$/.exec(w))) add(m[1] + 'y');
     if ((m = /^(.+)ied$/.exec(w))) add(m[1] + 'y');
     if ((m = /^(.+)ier$/.exec(w))) add(m[1] + 'y');
@@ -97,6 +105,7 @@ module.exports = (reg, ctx) => {
         if (suf === 'ing' || suf === 'ed' || suf === 'er' || suf === 'est') add(stem + 'e');
       }
     }
+    if (ves) add(ves[1] + 'fe');
     return out;
   }
 
@@ -111,14 +120,16 @@ module.exports = (reg, ctx) => {
     const ordered = [...all.filter(x => x.lang === code), ...all.filter(x => x.lang !== code)];
     const own = all.filter(x => x.lang === code);
 
-    const tried = new Set();
+    const tried = new Set(), weak = new WeakSet();
     const defineAll = (term, list) => {
       const out = [];
+      let strong = false;
       for (const x of list) {
         const t = tidy(x.define(term) || '');
-        if (t) out.push({ dict: x.name, term, text: t });
+        if (t) { out.push({ dict: x.name, term, text: t }); if (!x.rev) strong = true; }
         if (out.length === 2) break;
       }
+      if (out.length && !strong) weak.add(out);
       return out;
     };
     const attempt = (c, list = ordered) => {
@@ -128,12 +139,18 @@ module.exports = (reg, ctx) => {
       return r.length ? r : null;
     };
 
+    // Çekim dizini (Türkçe): "kitaplar" → ["kitap"]
+    const forms = c => (code === 'tr' && d.wk.forms && Object.prototype.hasOwnProperty.call(d.wk.forms, c) && Array.isArray(d.wk.forms[c]) ? d.wk.forms[c] : []);
+    const viaForms = c => { for (const l of forms(c)) { const x = attempt(lowerIn(String(l), code), own); if (x) return x; } return null; };
+    // Yalnızca ters dizinde bulunan çekimli biçim ("kitaplar: endpapers") yerine kökü yeğle.
+    const direct = x => (x && weak.has(x) ? viaForms(lowerIn(text, code)) || x : x);
+
     let r;
-    if ((r = attempt(text))) return r;
+    if ((r = direct(attempt(text)))) return r;
     if (/\s/.test(text)) return [];
 
     const lower = lowerIn(text, code);
-    if ((r = attempt(lower))) return r;
+    if ((r = direct(attempt(lower)))) return r;
     // Kesme işaretinden önceki kısım: "Ankara'ya" → "Ankara"
     let word = lower;
     const APOS = /['’]/;
@@ -144,7 +161,7 @@ module.exports = (reg, ctx) => {
       if ((r = attempt(word))) return r;
     }
     // Kök: Türkçede Vikisözlük'ün çekimli biçim dizini, İngilizcede basit ek kuralları
-    const lemmas = code === 'tr' ? ((d.wk.forms && Object.prototype.hasOwnProperty.call(d.wk.forms, word) && d.wk.forms[word]) || []) : englishLemmas(word);
+    const lemmas = code === 'tr' ? forms(word) : englishLemmas(word);
     for (const l of lemmas) if ((r = attempt(lowerIn(String(l), code), own))) return r;
     // Ekleri sondan kırp; ünsüz yumuşamasını geri al (kitab → kitap)
     const hard = { b: 'p', c: 'ç', d: 't', 'ğ': 'k', g: 'k' };
@@ -153,6 +170,8 @@ module.exports = (reg, ctx) => {
     while (cs.length > 2 && steps < 12) {
       cs.pop(); steps++;
       const last = cs[cs.length - 1];
+      // Kırpılmış biçim çekim dizinindeyse önce onun kökü ("kitaplarımızdan" → "kitaplar" → "kitap"; yoksa ters dizindeki "kitaplar: endpapers" çıkardı)
+      if ((r = viaForms(cs.join('')))) return r;
       if (hard[last] && (r = attempt(cs.slice(0, -1).join('') + hard[last], own))) return r;
       if ((r = attempt(cs.join(''), own))) return r;
     }
@@ -193,7 +212,7 @@ module.exports = (reg, ctx) => {
     cache.set(k, v);
   };
   function baseLang(lang) {
-    const b = String(lang || '').toLowerCase().split(/[-_]/)[0] || '';
+    const b = norm(String(lang || '').trim().toLowerCase().split(/[-_]/)[0] || '');
     return b || 'en';
   }
 
