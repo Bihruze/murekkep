@@ -705,7 +705,7 @@
   // Seçilen cümle/paragraf çevirisi → {text, cached?} | {error} | null (anahtar yok)
   async function translateText(text) {
     const cur = App.cur;
-    if (!cur || cur.pdf) return null;
+    if (!cur) return null;   // PDF'te de: seçim metin katmanından gelir
     if (!keys[cfg().provider]) await loadKeys();
     const c = cfg(), model = modelOf(c, c.provider);
     if (!keys[c.provider]) return null;

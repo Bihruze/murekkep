@@ -82,14 +82,14 @@
     pop.remove(); pop = null; st = null;
   }
 
-  function show(text, anchor) {
+  function show(text, anchor, frameEl) {
     close();
     if (window.TrBar) TrBar.hide();   // kelime kartıyla üst üste binmesin
     const cur = App.cur;
-    if (!cur || cur.pdf || !text) return;
+    if (!cur || !text) return;
     const lang = String(cur.lang || 'tr').toLowerCase();
     const multi = /\s/.test(text);
-    st = { text, anchor, defs: null, tr: null, wantTr: multi || !lang.startsWith('tr') };
+    st = { text, anchor, frame: frameEl || App.frame, defs: null, tr: null, wantTr: multi || !lang.startsWith('tr') };
     pop = h('div', { id: 'dict-pop', tabindex: '-1', role: 'dialog', 'aria-label': 'Sözlük' });
     pop.addEventListener('keydown', e => {      // pencere içindeki tuşlar çekirdeğe (sayfa çevirme) ulaşmasın
       e.stopPropagation();
@@ -202,7 +202,7 @@
   // iframe dikdörtgenini kabuk koordinatlarına çevir; sözcüğün altına (sığmazsa üstüne) yerleştir
   function place() {
     if (!pop || !st) return;
-    const fr = App.frame.getBoundingClientRect();
+    const fr = (st.frame && st.frame.isConnected ? st.frame : App.frame).getBoundingClientRect();
     const a = st.anchor, M = 12, GAP = 8;
     const W = window.innerWidth, H = window.innerHeight;
     const w = pop.offsetWidth, ph = pop.offsetHeight;
@@ -222,11 +222,11 @@
     close();
     doc.addEventListener('contextmenu', e => {
       const cur = App.cur;
-      if (!cur || cur.pdf) return;
+      if (!cur) return;
       const pick = pickAt(doc, e.clientX, e.clientY);
       if (!pick) { close(); return; }
       e.preventDefault(); e.stopPropagation();
-      show(pick.text, pick.anchor);
+      show(pick.text, pick.anchor, App.frameOf(doc));
     });
     doc.addEventListener('mousedown', e => {
       if (pop && e.button === 0 && !e.ctrlKey) { close(); swallow = true; }

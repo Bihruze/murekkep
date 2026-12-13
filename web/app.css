@@ -117,6 +117,8 @@ button:focus { outline: none; }
   filter: grayscale(1) contrast(1.06); mix-blend-mode: multiply;
 }
 #pdf.two img { max-width: 50%; }
+/* PDF metin katmanı: görüntünün üstünde saydam iframe; içindeki görünmez yazı seçilebilir (app.js pdfLayer) */
+#pdf iframe.pdf-text { position: absolute; z-index: 1; border: 0; margin: 0; padding: 0; background: transparent; color-scheme: normal; }
 #pdf.zoomed img { max-width: none; }
 /* Sabit sayfa düzeni (çizgi roman): sayfalar ölçekli iframe'ler; açılışta bitişik, sağdan solda ters sıra */
 #pdf .fxl-stage { display: flex; flex: none; align-items: center; justify-content: center; }

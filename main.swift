@@ -750,6 +750,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         return d
     }
 
+    // PDF metin katmanı (pdfWords): kendi kuyruğunda, kendi PDFDocument kopyasıyla; arama uzun sürerken beklemesin.
+    private let wordsQueue = DispatchQueue(label: "murekkep.pdfwords", qos: .userInitiated)
+    private var wordsDocs: [String: PDFDocument] = [:]   // yalnızca wordsQueue'da
+    private func wordsDoc(_ id: String) -> PDFDocument? {
+        if let d = wordsDocs[id] { return d }
+        let d = PDFDocument(url: booksDir.appendingPathComponent(id).appendingPathComponent("book.pdf"))
+        wordsDocs = [:]
+        if let d { wordsDocs[id] = d }
+        return d
+    }
+
+    /// Sayfadaki sözcükler ve kutuları: {w, h, items:[{t, x, y, w, h}]}. Koordinatlar çizilen sayfa görüntüsüne göre
+    /// 0…1 (cropBox + döndürme, sol üst köşe başlangıç; InkScheme.render ile aynı kutu). Döndürülmüş sayfada `r`
+    /// (90/180/270): yazının görüntüdeki yönü. Metni olmayan sayfa: boş liste.
+    static func pageWords(_ p: PDFPage) -> [String: Any] {
+        var size = p.bounds(for: .cropBox).size
+        if p.rotation % 180 != 0 { size = CGSize(width: size.height, height: size.width) }
+        let W = size.width, H = size.height
+        guard W > 0, H > 0, W.isFinite, H.isFinite else { return ["w": 0, "h": 0, "items": [[String: Any]]()] }
+        let t = p.transform(for: .cropBox)   // sayfa uzayı → döndürülmüş, kırpılmış çizim uzayı (y yukarı)
+        let rot = ((p.rotation % 360) + 360) % 360
+        let s = (p.string ?? "") as NSString
+        var items: [[String: Any]] = []
+        let f = { (v: CGFloat) -> Double in (Double(v) * 10000).rounded() / 10000 }
+        func add(_ text: String, _ b: CGRect) {
+            let r = b.applying(t)
+            guard !text.isEmpty, r.width.isFinite, r.height.isFinite, r.width > 0, r.height > 0 else { return }
+            var item: [String: Any] = ["t": text, "x": f(r.minX / W), "y": f(1 - r.maxY / H), "w": f(r.width / W), "h": f(r.height / H)]
+            if rot != 0 { item["r"] = rot }   // yazı yönü (saat yönünde derece): döndürülmüş sayfada sözcükler dikey
+            items.append(item)
+        }
+        // Sözcük başına PDFSelection: characterBounds(at:) dizini page.string'le kayabiliyor (eklenen satır sonları),
+        // seçim ise metinle tutarlı ve satır yüksekliğinde kutu verir. ~300 sözcüklük sayfa birkaç ms.
+        let re = try? NSRegularExpression(pattern: "\\S+")
+        let all = NSRange(location: 0, length: min(s.length, 60000))
+        for m in re?.matches(in: s as String, range: all) ?? [] {
+            if items.count >= 12000 { break }
+            guard let sel = p.selection(for: m.range) else { continue }
+            let lines = sel.selectionsByLine()
+            if lines.count > 1 {   // satıra bölünmüş (boşluksuz satır sonu) sözcük: her satır parçası ayrı kutu
+                for l in lines { add((l.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines), l.bounds(for: p)) }
+            } else {
+                add(s.substring(with: m.range), sel.bounds(for: p))
+            }
+        }
+        return ["w": Double(W), "h": Double(H), "items": items]
+    }
+
     private var infoDocs: [String: PDFDocument] = [:]
     func pdfDoc(_ id: String) -> PDFDocument? {
         if let d = infoDocs[id] { return d }
@@ -887,6 +935,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                 }
             }
             replyHandler(text, nil)
+        case "pdfWords":
+            // Sayfanın seçilebilir metin katmanı için sözcük kutuları (web/app.js pdfLayer). Ana iş parçacığını tutmasın.
+            let page = body["page"] as? Int ?? -1
+            guard isValidId(id) else { replyHandler(["w": 0, "h": 0, "items": [[String: Any]]()], nil); return }
+            wordsQueue.async {
+                var out: [String: Any] = ["w": 0, "h": 0, "items": [[String: Any]]()]
+                if let doc = self.wordsDoc(id), page >= 0, page < doc.pageCount, let p = doc.page(at: page) {
+                    out = AppDelegate.pageWords(p)
+                }
+                DispatchQueue.main.async { replyHandler(out, nil) }
+            }
         case "pdfSearch":
             // Binlerce sayfalık PDF'te arama saniyeler sürebilir: kendi belge kopyasıyla arka planda ara.
             guard isValidId(id), let q = body["q"] as? String, !q.isEmpty else { replyHandler([[String: Any]](), nil); return }

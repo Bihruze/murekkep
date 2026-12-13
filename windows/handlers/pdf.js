@@ -1,4 +1,4 @@
-// PDF komutları — main.swift'teki InkScheme.render, pdfInfo, pdfText, pdfSearch'ün karşılığı.
+// PDF komutları — main.swift'teki InkScheme.render, pdfInfo, pdfText, pdfSearch, pdfWords'ün karşılığı.
 // Motor: handlers/_pdfutil.js (görünmez pencerede pdf.js; yerel modül yok).
 'use strict';
 const pdf = require('./_pdfutil');
@@ -20,6 +20,14 @@ module.exports = (reg, ctx) => {
   reg('pdfText', async args => {
     const pages = Array.isArray(args.pages) && args.pages.every(Number.isInteger) ? args.pages : [];
     try { return await pdf.bookText(args.id, pages); } catch (e) { console.error('pdfText:', e); return ''; }
+  });
+
+  // {id, page} → {w, h, items:[{t, x, y, w, h}]}: seçilebilir metin katmanı için kutular (0…1, görüntüye göre).
+  // Metni olmayan (taranmış) sayfa ya da hata: boş liste. Swift: `as? Int` — tamsayı değilse boş.
+  reg('pdfWords', async args => {
+    const empty = { w: 0, h: 0, items: [] };
+    if (!Number.isInteger(args.page)) return empty;
+    try { return (await pdf.bookWords(args.id, args.page)) || empty; } catch (e) { console.error('pdfWords:', e); return empty; }
   });
 
   // {id, q} → [{page, hit, text}] (en çok 300; büyük/küçük harf ve aksan duyarsız).

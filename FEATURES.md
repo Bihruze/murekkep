@@ -12,7 +12,7 @@ Mürekkep, e-ink görünümlü bir macOS kitap okuyucudur (EPUB, PDF, TXT, MD; M
 - `build.sh [hedef]` — `Mürekkep.app` üretir. Xcode yok; yalnızca `swiftc` (Command Line Tools).
 - Veri: `~/Library/Application Support/Murekkep` (testte `MUREKKEP_HOME` ile başka klasöre alınır).
 
-Okuyucu şöyle çalışır: kabuk sayfa (`index.html`) içinde bir `<iframe id="frame">` vardır; EPUB/TXT bölümü oraya yüklenir, `layout()` iframe belgesine `#ink-style` adında bir `<style>` yazar ve gövdeyi CSS sütunlarıyla sayfalara böler; sayfa değişimi `body` üzerinde `translateX` ile yapılır (`cur.offset`, `cur.vw`, `cur.page`, `cur.pages`). Kitap belgelerinde CSP betik çalıştırmayı engeller, ama kabuk sayfadan iframe DOM'una erişim ve olay dinleme serbesttir. Bölüm belgeleri XHTML olabilir: iframe içinde `innerHTML` kullanma, DOM API'siyle (`createElementNS('http://www.w3.org/1999/xhtml', ...)`) kur. PDF sayfaları `#pdf` içinde `<img>` olarak gösterilir (`cur.pdf = {count, page, zoom}`).
+Okuyucu şöyle çalışır: kabuk sayfa (`index.html`) içinde bir `<iframe id="frame">` vardır; EPUB/TXT bölümü oraya yüklenir, `layout()` iframe belgesine `#ink-style` adında bir `<style>` yazar ve gövdeyi CSS sütunlarıyla sayfalara böler; sayfa değişimi `body` üzerinde `translateX` ile yapılır (`cur.offset`, `cur.vw`, `cur.page`, `cur.pages`). Kitap belgelerinde CSP betik çalıştırmayı engeller, ama kabuk sayfadan iframe DOM'una erişim ve olay dinleme serbesttir. Bölüm belgeleri XHTML olabilir: iframe içinde `innerHTML` kullanma, DOM API'siyle (`createElementNS('http://www.w3.org/1999/xhtml', ...)`) kur. PDF sayfaları `#pdf` içinde `<img>` olarak gösterilir (`cur.pdf = {count, page, zoom}`). Metni olan PDF sayfalarının üstüne aynı boyutta saydam bir **metin katmanı** iframe'i (`iframe.pdf-text`, `srcdoc`, `script-src 'none'`) konur: `pdfWords` köprü komutunun sözcük kutularıyla görünmez yazı dizilir; böylece çift tıklama, seçim, kopyalama ve sağ tık sözlüğü PDF'te de çalışır. Bu belgeler için de `doc` olayı gelir (çift sayfada iki kez); belgede `documentElement[data-ink-pdf]` sayfa numarasını taşır. Konum hesabında `App.frame` yerine belgenin kendi iframe'ini kullan: `App.frameOf(doc)`. Taranmış (metinsiz) sayfada katman yoktur. PDF'te altını çizme yoktur.
 
 **Sabit sayfa düzeni** (`rendition:layout` = `pre-paginated`, ya da eski `<meta name="fixed-layout" content="true">`; çizgi romanlar, resimli kitaplar): `loadEPUB` bunu görünce (`cur.fxl = {rtl, spread}`) kitap PDF görünümüyle açılır: `cur.pdf = {count, page, zoom, tok, fxl}` — her omurga öğesi bir sayfadır (`cur.pdf.page` = omurga sırası), `#pdf.fxl` içinde sayfanın `meta viewport` boyutunda, betiksiz (`sandbox`) bir iframe'de dizilip ekrana sığacak biçimde ölçeklenir (sütun yok). İki sayfa kipinde `rendition:spread` (`none` → hep tek; `landscape` → yalnızca yatay pencerede) ve `page-spread-left/right/center` dikkate alınır; ilk sayfa (kapak) tek durur. `page-progression-direction="rtl"`: açılış sağdan sola dizilir, ← / sol kenar tıklaması / yatay kaydırma ileri çevirir, kâğıt çevirme yaprağı ters yönde döner. Sayfa numarası, ilerleme, yer imi (`{page}`), konum (`pos.page`) PDF'teki gibidir; `⌘+/⌘−` yakınlaştırır; yazı ayarları gizlenir. Eklentiler `cur.pdf` doluyken metin özelliklerini kapatır (PDF ile aynı); `cur.pdf.fxl` ile sabit sayfa kitabı ayırt edilir. Arama ve sesli okuma sayfaların XHTML metnini kullanır. Akışkan EPUB davranışı değişmez.
 
@@ -26,7 +26,7 @@ Olaylar — `App.on(ad, fn)`:
 
 | Olay | Argümanlar | Ne zaman |
 |---|---|---|
-| `doc` | `(doc)` | Bir bölüm iframe'e yüklenip hazırlandığında (her bölümde yeniden) |
+| `doc` | `(doc)` | Bir bölüm iframe'e yüklenip hazırlandığında (her bölümde yeniden); PDF'te her sayfanın metin katmanı hazırlandığında |
 | `page` | — | Sayfa değiştiğinde (EPUB ve PDF) |
 | `open` | `(entry)` | Kitap açılıp ilk sayfa gösterildiğinde |
 | `close` | `(entry)` | Kitaplığa dönülürken |
@@ -53,7 +53,7 @@ Durum (salt okunur getter'lar): `App.S` (ayarlar), `App.cur` (açık kitap ya da
 - Gezinme: `App.next()`, `App.prev()`, `App.gotoPage(n)`, `App.showChapter(idx, hedef)`, `App.goTo(idx, frag, hatırla)`, `App.showPDF(n)`, `App.gotoHighlight(x)`, `App.relayout()`.
 - Kitaplık: `App.libFilters.push(liste => liste)` (rafı süz/sırala), `App.renderLibrary()`, `App.openBook(entry)`, `App.showLibrary()`, `App.coverEl(entry)`. Kabukta boş kaplar: `#lib-tools` (rafın üstünde), `#lib-extra` (rafın altında), `.head-btns` (sağ üst düğmeler).
 - Altı çizilenler: `App.cur.entry.hl` = `[{idx, sn, so, en, eo, text, label, pct}]`; `App.hlRange(x)` → Range, `App.applyHighlights()`.
-- Diğer: `App.pageText()`, `App.progress()`, `App.currentLabel()`, `App.speechLang()`, `App.frame`, `App.reader`, `App.BASE`.
+- Diğer: `App.pageText()`, `App.progress()`, `App.currentLabel()`, `App.speechLang()`, `App.frame`, `App.frameOf(doc)` (belgenin iframe'i: bölüm ya da PDF metin katmanı), `App.reader`, `App.BASE`.
 
 Üst çubuk simgeleri: 20×20, `fill="none" stroke="currentColor" stroke-width="1.5"` SVG.
 
