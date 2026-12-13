@@ -23,4 +23,5 @@ func registerExtensions() {
     RepairExt.register()
     AitrExt.register()
     FreeDictExt.register()
+    KeepAwakeExt.register()
 }
