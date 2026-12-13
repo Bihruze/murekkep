@@ -61,7 +61,10 @@ module.exports = (reg, ctx) => {
     const chars = Array.from(name);
     if (chars.length > 120) name = chars.slice(0, 117).join('').replace(/[. ]+$/, '') + '.md';
 
-    const dir = lastDir && fs.existsSync(lastDir) ? lastDir : app.getPath('documents');
+    // Linux'ta XDG "Belgeler" klasörü hiç oluşturulmamış olabilir: o zaman ev klasörü.
+    let docs = os.homedir();
+    try { const d = app.getPath('documents'); if (fs.existsSync(d)) docs = d; } catch {}
+    const dir = lastDir && fs.existsSync(lastDir) ? lastDir : docs;
     const opts = {
       title: 'Notları dışa aktar',
       buttonLabel: 'Kaydet',

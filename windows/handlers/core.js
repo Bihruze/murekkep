@@ -85,7 +85,13 @@ module.exports = (reg, ctx) => {
     if (typeof args.url === 'string') {
       let u = null;
       try { u = new URL(args.url); } catch {}
-      if (u && ['http:', 'https:', 'mailto:'].includes(u.protocol.toLowerCase())) await shell.openExternal(u.href);
+      if (u && ['http:', 'https:', 'mailto:'].includes(u.protocol.toLowerCase())) {
+        // Linux'ta xdg-open / varsayılan tarayıcı yoksa reddedilir: sessizce kaybolmasın.
+        try { await shell.openExternal(u.href); } catch (e) {
+          console.error('external:', (e && e.message) || e);
+          ctx.toJS({ type: 'error', message: u.protocol.toLowerCase() === 'mailto:' ? 'E-posta uygulaması açılamadı.' : 'Bağlantı tarayıcıda açılamadı (varsayılan tarayıcı ayarlı değil).' });
+        }
+      }
     }
     return true;
   });

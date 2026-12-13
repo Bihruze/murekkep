@@ -17,8 +17,14 @@ function postMessage(msg) {
 }
 contextBridge.exposeInMainWorld('webkit', { messageHandlers: { app: { postMessage } } });
 // Yalnızca test (main.js --snapshot --fakewin): Mac'te çalışırken sayfa kendini Windows'ta sansın.
+// İşlev değer döndürmemeli: Navigator.prototype aktarılamaz ("Illegal invocation") ve preload'un geri kalanı
+// (yerel → JS iletileri, sürükle-bırak) hiç kurulmazdı.
 if (process.argv.includes('--murekkep-fakewin')) {
-  contextBridge.executeInMainWorld({ func: () => Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'Win32' }) });
+  contextBridge.executeInMainWorld({ func: () => { Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'Win32' }); } });
+}
+// Yalnızca test (--snapshot --fakelinux): sayfa kendini Linux'ta sansın (yazı tipi listesi, kısayol yazımı).
+if (process.argv.includes('--murekkep-fakelinux')) {
+  contextBridge.executeInMainWorld({ func: () => { Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'Linux x86_64' }); } });
 }
 
 // ---- yerel → JS ----

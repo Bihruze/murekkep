@@ -7,6 +7,8 @@
 // ile şifrelenip supportDir/ai-keys.enc'e yazılır. safeStorage kullanılamıyorsa (ya da macOS'ta geliştirme/test
 // sırasında — Anahtar Zinciri'ne öğe eklememek için) Mac'teki gibi düz ai-keys.json (0600) kullanılır.
 // Mac'ten taşınan düz ai-keys.json, şifreleme varsa ilk okumada ai-keys.enc'e aktarılıp silinir.
+// Linux: şifreleme yalnızca gerçek bir anahtar deposu (libsecret/KWallet) varsa; 'basic_text' düz sayılır. Depo bir
+// oturumda yoksa ai-keys.enc silinmez, çözülemeyen ai-keys.enc üstüne yazılmadan ai-keys.enc.bad-<zaman> olarak saklanır.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -37,23 +39,34 @@ module.exports = (reg, ctx) => {
   const plainURL = path.join(supportDir, 'ai-keys.json');
   const encURL = path.join(supportDir, 'ai-keys.enc');
 
+  /** Linux'ta safeStorage'ın seçtiği anahtar deposu ('gnome_libsecret', 'kwallet5', 'basic_text'…) ya da ''. */
+  function backend() {
+    try { return typeof safeStorage.getSelectedStorageBackend === 'function' ? String(safeStorage.getSelectedStorageBackend()) : ''; } catch { return ''; }
+  }
+
   /** Şifreleme kullanılabilir mi (Windows: DPAPI; Linux'ta yalnızca gerçek bir anahtar deposu varsa). */
   function canEncrypt() {
     if (!safeStorage || process.platform === 'darwin') return false;
     try {
       if (!safeStorage.isEncryptionAvailable()) return false;
-      if (process.platform === 'linux' && typeof safeStorage.getSelectedStorageBackend === 'function'
-        && safeStorage.getSelectedStorageBackend() === 'basic_text') return false;   // gerçek şifreleme değil
+      // 'basic_text': sabit anahtarla karıştırma, gerçek şifreleme değil; 'unknown': depo henüz seçilmedi.
+      if (process.platform === 'linux' && ['basic_text', 'unknown'].includes(backend())) return false;
       return true;
     } catch { return false; }
   }
 
+  // Düz dosyada '' değeri "silindi" işaretidir: şifreleme kullanılamazken silinen anahtar, şifreli dosya
+  // (o an okunamıyor) geri gelince birleştirmede dirilmesin. Dışarıya hiç verilmez (loadKeys süzer).
   function readPlain() {
     try { return strMap(JSON.parse(fs.readFileSync(plainURL, 'utf8'))); } catch { return null; }
   }
+  /** Şifreli anahtarlar; dosya yoksa / şifreleme yoksa null. Dosya var ama çözülemiyorsa (anahtar deposu değişti:
+   *  KWallet ↔ GNOME Anahtarlık, başka bilgisayara taşınan profil) 'bad'. */
   function readEnc() {
     if (!canEncrypt()) return null;
-    try { return strMap(JSON.parse(safeStorage.decryptString(fs.readFileSync(encURL)))); } catch { return null; }
+    let raw;
+    try { raw = fs.readFileSync(encURL); } catch { return null; }
+    try { return strMap(JSON.parse(safeStorage.decryptString(raw))); } catch { return 'bad'; }
   }
   function writeFileAtomic(file, data, mode) {
     const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
@@ -71,7 +84,12 @@ module.exports = (reg, ctx) => {
     const json = JSON.stringify(k);
     try {
       if (canEncrypt()) {
-        writeFileAtomic(encURL, safeStorage.encryptString(json), 0o600);
+        // Çözülemeyen eski şifreli dosyanın üstüne yazma: eski anahtar deposu geri gelirse (ör. KDE oturumu) elle
+        // kurtarılabilsin diye kenara al.
+        if (readEnc() === 'bad') { try { fs.renameSync(encURL, `${encURL}.bad-${Math.floor(Date.now() / 1000)}`); } catch {} }
+        const clean = {};
+        for (const [p, v] of Object.entries(k)) if (v !== '') clean[p] = v;
+        writeFileAtomic(encURL, safeStorage.encryptString(JSON.stringify(clean)), 0o600);
         try { fs.unlinkSync(plainURL); } catch {}
       } else {
         writeFileAtomic(plainURL, json, 0o600);
@@ -84,8 +102,10 @@ module.exports = (reg, ctx) => {
     }
   }
 
-  function loadKeys() {
-    const enc = readEnc();
+  /** Silinme işaretleri ('') dahil. */
+  function loadKeysRaw() {
+    let enc = readEnc();
+    if (enc === 'bad') enc = null;
     const plain = readPlain();
     if (plain && canEncrypt()) {
       // Mac'ten taşınmış ya da şifrelemesiz yazılmış düz dosya: şifreli dosyaya aktar. Düz dosya ancak şifreleme
@@ -94,7 +114,12 @@ module.exports = (reg, ctx) => {
       saveKeys(merged);
       return merged;
     }
-    return enc || plain || {};
+    return { ...(enc || {}), ...(plain || {}) };
+  }
+  function loadKeys() {
+    const k = loadKeysRaw();
+    for (const p of Object.keys(k)) if (k[p] === '') delete k[p];
+    return k;
   }
 
   // ---------- yardımcılar ----------
@@ -260,11 +285,26 @@ module.exports = (reg, ctx) => {
   reg('aiSetKey', async body => {
     const p = body.provider;
     if (typeof p !== 'string' || p === '') return false;
-    const k = loadKeys();
+    const k = loadKeysRaw();
     const key = trimWSNL(str(body.key));
-    if (key === '') delete k[p]; else k[p] = key;
+    // Şifreleme şu an yokken şifreli dosya duruyorsa silmeyi işaretle (yukarıda readPlain notu).
+    if (key === '') { if (process.platform === 'linux' && !canEncrypt() && fs.existsSync(encURL)) k[p] = ''; else delete k[p]; } else k[p] = key;
     saveKeys(k);
     return true;
+  });
+
+  // Anahtar nasıl saklanıyor? Ayar panelindeki not için. Mac (Swift) bu komutu tanımaz; arayüz o zaman bir şey göstermez.
+  // {encrypted, backend, note}: note yalnızca Linux'ta dolu (Windows/Mac'te arayüz metni değişmesin).
+  reg('aiKeyStorage', async () => {
+    const enc = canEncrypt();
+    let note = '';
+    if (ctx.platform === 'linux') {
+      note = enc
+        ? 'Anahtar, sistemin anahtar deposuyla (GNOME Anahtarlık / KWallet) şifrelenerek saklanır.'
+        : 'Bu oturumda kullanılabilir bir anahtar deposu (GNOME Anahtarlık / KWallet) bulunamadı: anahtar şifrelenmeden, yalnızca senin kullanıcının okuyabildiği bir dosyada (ai-keys.json) saklanır.';
+      if (!enc && fs.existsSync(encURL)) note += ' Daha önce şifrelenerek kaydedilmiş anahtarlar, anahtar deposu açılınca yeniden görünür.';
+    }
+    return { encrypted: enc, backend: process.platform === 'linux' ? backend() : '', note };
   });
 
   reg('aiKeys', async () => {

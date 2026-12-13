@@ -43,7 +43,11 @@
   const modelOf = (c, p) => c.models[p] || PROVIDERS[p].model;
   let keys = {};
   const masks = {};   // kaydedilen anahtarın baş/son kısmı — yalnızca bellekte, hiçbir yere yazılmaz
-  const loadKeys = () => App.api('aiKeys').then(k => { keys = k || {}; }, () => {});
+  let keyNote = '';   // anahtarın nasıl saklandığı (yalnızca Linux'ta dolu; Mac'te komut yok → boş kalır)
+  const loadKeys = () => Promise.all([
+    App.api('aiKeys').then(k => { keys = k || {}; }, () => {}),
+    App.api('aiKeyStorage').then(r => { keyNote = (r && typeof r.note === 'string') ? r.note : ''; }, () => {}),
+  ]);
   loadKeys();
 
   // ---------- paragraf önbelleği ----------
@@ -590,7 +594,7 @@
       });
       out.push(row('Bu kitabın çevirileri', del));
     }
-    out.push(h('p', { class: 'hint' }, 'Sayfa, seçtiğin servise gönderilir; ücreti servis senin anahtarından alır. Çevrilen paragraflar bu kitapla birlikte saklanır; yazı boyutu ya da model değişse de aynı paragraf ikinci kez ücret yazmaz. Anahtar yalnızca bu bilgisayarda durur.'));
+    out.push(h('p', { class: 'hint' }, 'Sayfa, seçtiğin servise gönderilir; ücreti servis senin anahtarından alır. Çevrilen paragraflar bu kitapla birlikte saklanır; yazı boyutu ya da model değişse de aynı paragraf ikinci kez ücret yazmaz. Anahtar yalnızca bu bilgisayarda durur.' + (keyNote ? ' ' + keyNote : '')));
     return out;
   }
   const renderPop = () => pop.replaceChildren(h('h2', {}, 'Sayfa çevirisi'), ...form(renderPop, true));

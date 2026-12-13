@@ -4,6 +4,7 @@
 const { app, BrowserWindow, Menu, protocol, ipcMain, dialog, shell, screen, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const { fileURLToPath } = require('url');
 
 // ---------- Komut satırı ----------
 const argv = process.argv;
@@ -21,13 +22,27 @@ function bookArgs(list, cwd = process.cwd()) {
     if (typeof a !== 'string') continue;
     if (VALUE_FLAGS.has(a)) { i++; continue; }
     if (a.startsWith('-')) continue;
+    // Linux masaüstü girdisi (Exec=… %U) dosyaları file:// adresi olarak verir ("file:///home/x/Kitap%20Ad%C4%B1.epub").
+    let p = a;
+    if (/^file:\/\//i.test(p)) { try { p = fileURLToPath(p); } catch { continue; } }
     // Göreli yol ikinci örneğin çalışma klasörüne göredir (ör. başka klasördeki bir komut isteminden "Murekkep kitap.epub").
-    const f = path.resolve(cwd || process.cwd(), a);
+    const f = path.resolve(cwd || process.cwd(), p);
     if (BOOK_EXTS.has(path.extname(f).toLowerCase()) && fs.existsSync(f)) out.push(f);
   }
   return out;
 }
 const testing = argv.includes('--snapshot');
+// Linux dalları. Yalnızca test (--snapshot --fakelinux): Mac'te çalışırken modüller Linux'taymış gibi davranır
+// (ctx.platform; sayfa navigator.platform'u 'Linux x86_64' görür). Gerçek platform kodu process.platform'a bakar.
+const platform = testing && argv.includes('--fakelinux') ? 'linux' : process.platform;
+
+if (process.platform === 'linux') {
+  // Chromium Linux'ta speechSynthesis'i speech-dispatcher'a ancak bu anahtarla bağlar; yoksa hiç ses çıkmaz
+  // (getVoices() boş döner). speech-dispatcher kurulu değilse zararsız: ses listesi yine boş kalır.
+  app.commandLine.appendSwitch('enable-speech-dispatcher');
+  // Not: --no-sandbox burada bilerek EKLENMEZ. Wayland/X11 seçimi Electron 38+'da varsayılan olarak otomatiktir
+  // (--ozone-platform-hint=auto); bu noktada değiştirilemez, gerekirse komut satırından verilir.
+}
 
 // ---------- Yollar ve durum ----------
 const { supportDir, booksDir, isValidId, jsonSafe, writeAtomic, Store } = require('./lib/store');
@@ -65,7 +80,7 @@ const quitHooks = [];
 const ctx = {
   app,
   get win() { return win; },
-  supportDir, booksDir, store, webRoot, testing,
+  supportDir, booksDir, store, webRoot, testing, platform,
   isValidId, jsonSafe, writeAtomic, ImportError, arg,
   log: (...a) => console.log(...a),
 
@@ -251,6 +266,9 @@ async function handleInk(req) {
   // Mac'te (APFS) dosya adları Unicode biçiminden bağımsızdır; NTFS'te değil: Mac'te sıkıştırılmış bir EPUB'da
   // "Bölüm.xhtml" ayrışık (NFD) kaydedilip OPF'te birleşik (NFC) yazılmış olabilir → öteki biçimi de dene.
   if (!f && isBook && /[^\x00-\x7f]/.test(file)) f = realRoot(file.normalize('NFC')) || realRoot(file.normalize('NFD'));
+  // Linux'ta (ext4 vb.) dosya adları büyük/küçük harfe duyarlıdır; Mac ve Windows değil. OPF/bölümde "Images/Kapak.JPG"
+  // yazıp arşive "images/kapak.jpg" koyan EPUB'lar orada sorunsuz açılır → bulunamazsa harf büyüklüğünden bağımsız ara.
+  if (!f && isBook) f = foldedLookup(root, comps.slice(2));
   if (!r || !f || !f.startsWith(r + path.sep)) return respond(404, null, 'text/plain');
   let data;
   try { data = await fs.promises.readFile(f); } catch { return respond(404, null, 'text/plain'); }
@@ -261,6 +279,28 @@ async function handleInk(req) {
   // `<a id="x"/>` kapanmamış bağlantı sayılır. İçerik XHTML ve iyi biçimliyse XHTML olarak sun (Swift: looksXHTML).
   if (isBook && (ext === 'html' || ext === 'htm') && looksXHTML(data)) mime = 'application/xhtml+xml';
   return respond(200, data, mime, isBook);
+}
+
+/** root altında comps yolunu, her bileşende önce birebir, yoksa büyük/küçük harf ve Unicode biçiminden bağımsız
+ *  (tek eşleşme) arar. Gerçek yol ya da null. Yalnızca birebir arama başarısız olunca çağrılır. */
+function foldedLookup(root, comps) {
+  const fold = s => s.normalize('NFC').toLocaleLowerCase('en-US');
+  let dir = realRoot(root);
+  if (!dir) return null;
+  for (const c of comps) {
+    if (c === '.' || c === '..') return null;
+    let next = path.join(dir, c);
+    if (!fs.existsSync(next)) {
+      let names;
+      try { names = fs.readdirSync(dir); } catch { return null; }
+      const want = fold(c);
+      const hits = names.filter(n => fold(n) === want);
+      if (hits.length !== 1) return null;   // yok ya da belirsiz (ör. hem "a.png" hem "A.png")
+      next = path.join(dir, hits[0]);
+    }
+    dir = next;
+  }
+  return realRoot(dir);
 }
 
 const PREDEFINED_ENTITIES = new Set(['amp', 'lt', 'gt', 'quot', 'apos']);
@@ -282,6 +322,15 @@ function looksXHTML(data) {
 
 // ---------- Pencere ----------
 const boundsFile = path.join(supportDir, 'window.json');   // Swift: setFrameAutosaveName
+
+/** Pencere simgesi (PNG): paketlenmişse resources/icon.png, geliştirmede build/icon.png; yoksa null. */
+function windowIcon() {
+  if (windowIcon.v !== undefined) return windowIcon.v;
+  const list = app.isPackaged ? [path.join(process.resourcesPath, 'icon.png')] : [];
+  list.push(path.join(__dirname, 'build', 'icon.png'));
+  windowIcon.v = list.find(f => { try { return fs.statSync(f).isFile(); } catch { return false; } }) || null;
+  return windowIcon.v;
+}
 
 function createWindow() {
   const wa = screen.getPrimaryDisplay().workArea;
@@ -311,6 +360,8 @@ function createWindow() {
     ...bounds,
     minWidth: 420, minHeight: 480,
     title: 'Mürekkep',
+    // Linux'ta (X11) pencere/görev çubuğu simgesi buradan gelir; Windows'ta exe'nin, Mac'te paketin simgesi kullanılır.
+    ...(process.platform === 'linux' && windowIcon() ? { icon: windowIcon() } : {}),
     backgroundColor: '#e4e2da',
     show: false,
     webPreferences: {
@@ -321,7 +372,9 @@ function createWindow() {
       spellcheck: false,
       backgroundThrottling: !testing,   // test penceresi görünmez; zamanlayıcılar yavaşlamasın
       // Test: --fakewin → sayfa navigator.platform'u 'Win32' görür (Mac'te Windows kısayol yazımını denemek için; preload.js).
-      additionalArguments: testing && argv.includes('--fakewin') ? ['--murekkep-fakewin'] : [],
+      // --fakelinux → 'Linux x86_64' (Linux yazı tipi listesi ve kısayol yazımı).
+      additionalArguments: testing && argv.includes('--fakewin') ? ['--murekkep-fakewin']
+        : testing && argv.includes('--fakelinux') ? ['--murekkep-fakelinux'] : [],
     },
   });
   const wc = win.webContents;
@@ -335,11 +388,11 @@ function createWindow() {
     const s = (e.url.split(':')[0] || '').toLowerCase();
     if (s === 'ink' || s === 'about') return;
     e.preventDefault();
-    if (e.isMainFrame && ['http', 'https', 'mailto'].includes(s)) shell.openExternal(e.url);
+    if (e.isMainFrame && ['http', 'https', 'mailto'].includes(s)) shell.openExternal(e.url).catch(err => console.error('openExternal:', err.message));
   });
   wc.setWindowOpenHandler(({ url }) => {
     const s = (url.split(':')[0] || '').toLowerCase();
-    if (['http', 'https', 'mailto'].includes(s)) shell.openExternal(url);
+    if (['http', 'https', 'mailto'].includes(s)) shell.openExternal(url).catch(err => console.error('openExternal:', err.message));
     return { action: 'deny' };
   });
   wc.on('will-attach-webview', e => e.preventDefault());

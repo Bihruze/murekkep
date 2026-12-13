@@ -64,6 +64,42 @@ function keyText(s) {
     .replace(/⇧/g, 'Shift+').replace(/⌥/g, 'Alt+').replace(/⌃/g, 'Ctrl+');
 }
 
+// Linux (Electron): Mac'in yazı tipleri (Charter, Iowan, New York, Avenir…) ve Windows'un Georgia/Palatino'su
+// genellikle yok; seçilince hepsi aynı genel serife (DejaVu Serif) düşerdi. Bu bilgisayarda gerçekten bulunanları
+// (ya da yaygın özgür eşdeğerlerini) göster, olmayanları listeden kaldır; ayar değişmez (veri klasörü Mac'e taşınırsa
+// aynı yazı tipi döner), kaldırılmış bir yazı tipi seçiliyse uygulamayla gelen Literata kullanılır. Mac'te hiçbir şey değişmez.
+const IS_LINUX = !IS_MAC && /Linux/i.test(navigator.platform || '') && !/Android/i.test(navigator.userAgent);
+const LITERATA_FACES = F => `@font-face{font-family:"Ink Literata";src:url(${F}Literata.ttf);font-weight:200 900;font-style:normal}
+@font-face{font-family:"Ink Literata";src:url(${F}Literata-Italic.ttf);font-weight:200 900;font-style:italic}`;
+if (IS_LINUX) {
+  const ctx2d = document.createElement('canvas').getContext('2d');
+  const sample = 'mmmmmmmmmmlliiWWQ@ğüşıöç 0123456789';
+  const width = font => { ctx2d.font = font; return ctx2d.measureText(sample).width; };
+  const base = { monospace: width('72px monospace'), serif: width('72px serif'), 'sans-serif': width('72px sans-serif') };
+  // Yazı tipi yüklü mü: üç farklı yedek aileyle ölçülen genişlik yedeklerden en az birinden farklıysa.
+  const has = name => Object.keys(base).some(g => width(`72px "${name}", ${g}`) !== base[g]);
+  // [etiket, aile] adayları; ilk bulunan kullanılır. Etiket, yerine geçen ailenin adını dürüstçe söyler.
+  const LX = {
+    charter: [['Charter', 'Charter'], ['Charter', 'Bitstream Charter'], ['Charis', 'Charis SIL']],
+    iowan: [['Iowan', 'Iowan Old Style']],
+    newyork: [['New York', 'New York']],
+    georgia: [['Georgia', 'Georgia'], ['Gelasio', 'Gelasio']],
+    palatino: [['Palatino', 'Palatino'], ['Palatino', 'Palatino Linotype'], ['Pagella', 'TeX Gyre Pagella'], ['P052', 'P052'], ['Palladio', 'URW Palladio L']],
+    avenir: [['Avenir', 'Avenir Next'], ['Avenir', 'Avenir']],
+  };
+  for (const [k, cands] of Object.entries(LX)) {
+    const hit = cands.find(c => has(c[1]));
+    if (!hit) { delete FONTS[k]; continue; }
+    FONTS[k] = [hit[0], `"${hit[1]}", ${k === 'avenir' ? 'sans-serif' : '"Ink Literata", serif'}`];
+  }
+  // Arayüz yazısı (Charter → Georgia → serif): Linux'ta yoksa Literata.
+  const st = document.createElement('style');
+  st.textContent = LITERATA_FACES(BASE + 'fonts/') + '\n:root{--ui:Charter,"Bitstream Charter","Charis SIL","Ink Literata",serif}';
+  document.head.append(st);
+}
+/** Kullanılan yazı tipi anahtarı: Linux'ta listeden kaldırılmış bir seçim (ör. varsayılan Charter) → Literata. */
+const fontKey = () => (IS_LINUX && !FONTS[S.font] ? 'literata' : S.font);
+
 function h(tag, attrs, ...kids) {
   const e = document.createElement(tag);
   for (const k in attrs || {}) {
@@ -615,19 +651,21 @@ function layout() {
   else { colW = Math.min(maxW, vw - 2 * minPad); padH = (vw - colW) / 2; }
   const padT = scroll ? 30 : 54, padB = scroll ? 44 : 58;
   const { paper, ink, mid } = colors;
-  const ff = FONTS[S.font] && FONTS[S.font][1];
+  const fk = fontKey();
+  const ff = FONTS[fk] && FONTS[fk][1];
   const img = S.dark
     ? 'filter:grayscale(1) brightness(.78)!important;'
     : 'filter:grayscale(1) contrast(1.06)!important;mix-blend-mode:multiply;';
 
   const F = BASE + 'fonts/';
-  const faces = S.font === 'literata'
-    ? `@font-face{font-family:"Ink Literata";src:url(${F}Literata.ttf);font-weight:200 900;font-style:normal}
-@font-face{font-family:"Ink Literata";src:url(${F}Literata-Italic.ttf);font-weight:200 900;font-style:italic}`
-    : S.font === 'atkinson'
+  // Linux: Literata, yerine geçen yazı tiplerinin ve "Sonraki bölüm" etiketinin yedeği olarak hep tanımlı.
+  const faces = fk === 'literata'
+    ? LITERATA_FACES(F)
+    : fk === 'atkinson'
       ? [['Regular', 400, 'normal'], ['Bold', 700, 'normal'], ['Italic', 400, 'italic'], ['BoldItalic', 700, 'italic']]
         .map(([f, w, st]) => `@font-face{font-family:"Ink Atkinson";src:url(${F}Atkinson-${f}.ttf);font-weight:${w};font-style:${st}}`).join('\n')
-      : '';
+        + (IS_LINUX ? '\n' + LITERATA_FACES(F) : '')
+      : IS_LINUX ? LITERATA_FACES(F) : '';
 
   doc.getElementById('ink-style').textContent = `${faces}
 ::highlight(ink){background-color:${S.dark ? 'rgba(255,255,255,.22)' : 'rgba(0,0,0,.15)'};text-decoration:underline;text-decoration-thickness:2px}
@@ -665,7 +703,7 @@ body{height:auto!important;min-height:100vh!important;width:${vw}px!important;co
 body::after{content:"${cur.idx < cur.spine.length - 1 ? 'Sonraki bölüm →' : '❦ Kitabın sonu'}"!important;display:block!important;box-sizing:border-box!important;
   width:${NEXT_W}px!important;height:${NEXT_H}px!important;margin:${Math.round(fs * 2.4)}px auto 0!important;padding:0!important;
   border:${cur.idx < cur.spine.length - 1 ? `1.5px solid ${ink}` : '0'}!important;text-align:center!important;text-indent:0!important;
-  font:400 14px/${NEXT_H - 3}px Charter,"Iowan Old Style",Georgia,serif!important;letter-spacing:.04em!important;
+  font:400 14px/${NEXT_H - 3}px Charter,"Iowan Old Style",Georgia,${IS_LINUX ? '"Ink Literata",' : ''}serif!important;letter-spacing:.04em!important;
   color:${cur.idx < cur.spine.length - 1 ? ink : mid}!important;-webkit-text-stroke:0!important;
   cursor:${cur.idx < cur.spine.length - 1 ? 'pointer' : 'default'}!important;-webkit-user-select:none!important}` : ''}
 
@@ -1493,7 +1531,7 @@ function renderPrefs() {
     row('Okuma biçimi', btn('Sayfa sayfa', S.flow !== 'scroll', () => setS({ flow: 'paged' })), btn('Kaydırarak', S.flow === 'scroll', () => setS({ flow: 'scroll' }))),
     cur && cur.pdf ? h('p', { class: 'hint', style: 'margin-top:-8px;border:0;padding:0' }, 'PDF kitaplar her zaman sayfa sayfa gösterilir.') : '',
     row('Yazı boyutu', stepper('fontSize', 1, 12, 40)),
-    row('Yazı tipi', Object.entries(FONTS).map(([k, v]) => btn(v[0], S.font === k, () => setS({ font: k })))),
+    row('Yazı tipi', Object.entries(FONTS).map(([k, v]) => btn(v[0], fontKey() === k, () => setS({ font: k })))),
     row('Satır aralığı', stepper('lineHeight', 0.05, 1.2, 2.2, v => v.toFixed(2))),
     row('Sütun genişliği', stepper('width', 2, 22, 50)),
     row('Düzen', toggle('twoPage', 'İki sayfa (geniş pencerede)'), toggle('justify', 'İki yana yasla'),
@@ -1675,6 +1713,7 @@ const App = {
     else if (msg.type === 'added') { if (cur) toast(`${msg.count} kitap rafa eklendi`); else api('state').then(st => { books = st.books; renderLibrary(); }); }
     else if (msg.type === 'cmd') doCmd(msg.name);
     else if (msg.type === 'error') toast(msg.message);
+    else if (msg.type === 'speakError') { toast(msg.message); if (cur && cur.speaking) { cur.speaking = false; $('#btn-speak').classList.remove('on'); } }   // Electron: ses yok
     else if (msg.type === 'spoken') { if (cur && cur.speaking) next(); }
     else emit('native', msg);
   },
