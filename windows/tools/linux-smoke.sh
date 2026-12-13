@@ -19,7 +19,7 @@ home="$(mktemp -d)"
 
 echo "::group::smoke $name: $*"
 MUREKKEP_HOME="$home" timeout 120 xvfb-run -a -s "-screen 0 1280x1024x24" \
-  "$@" --open "$book" --snapshot "$png" --delay 4 --width 1100 --js "App.next(); 1" >"$log" 2>&1
+  "$@" --open "$book" --snapshot "$png" --delay 4 --width 1100 --js "App.next(); new Promise(r => setTimeout(r, 1500)).then(() => 1)" >"$log" 2>&1
 code=$?
 cat "$log"
 echo "::endgroup::"
