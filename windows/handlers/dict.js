@@ -60,7 +60,8 @@ module.exports = (reg, ctx) => {
         // "ran" → "(bak.) run." : gönderilen maddeyi de ekle
         const m = t && /^\(bak\.\)\s*([^.;,()]+?)\.?$/.exec(t);
         if (m) { const to = get(fdEn, enLower(m[1].trim())); if (to) t = `(bak.) ${m[1].trim()} — ${to}`; }
-        return t;
+        // Kaynaktaki bozuk parantez: "(çoğ.) shelves) raf" → "(çoğ. shelves) raf" (461 madde)
+        return t && t.replace(/\(çoğ\.\)\s*([^()]*?)\)/g, '(çoğ. $1)');
       } },
       { name: 'Vikisözlük İngilizce–Türkçe', lang: 'en', define: term => get(entr, enLower(term)) },
       { name: 'Türkçe Sözlük (Vikisözlük)', lang: 'tr', define: term => get(trdef, trLower(term)) },
