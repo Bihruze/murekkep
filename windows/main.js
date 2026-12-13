@@ -112,7 +112,8 @@ const ctx = {
   async openDocument() {
     const r = await dialog.showOpenDialog(win, {
       properties: ['openFile', 'multiSelections'],
-      filters: [{ name: 'Kitaplar', extensions: ['epub', 'pdf', 'txt', 'md'] }],
+      // Mac'te UTType("txt"/"md") .text ve .markdown'ı da kapsar; Windows süzgeci yalnızca yazılan uzantıları gösterir.
+      filters: [{ name: 'Kitaplar', extensions: ['epub', 'pdf', 'txt', 'text', 'md', 'markdown'] }],
     });
     if (!r.canceled && r.filePaths.length) await ctx.openFiles(r.filePaths);
   },
