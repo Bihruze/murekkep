@@ -5,7 +5,8 @@ import UniformTypeIdentifiers
 enum NotesExt {
     static func register() {
         // JS: App.api('notesExport', {name, text, path?}) → {ok, path} | {ok:false, cancelled|error}
-        // `path` verilirse pencere açılmadan doğrudan oraya yazar (başsız test için).
+        // `path` verilirse pencere açılmadan doğrudan oraya yazar — yalnızca başsız test kipinde (--snapshot);
+        // yoksa sayfaya sızan bir betik diskte istediği dosyanın üstüne yazabilirdi.
         Ext.handlers["notesExport"] = { app, body, reply in
             let text = body["text"] as? String ?? ""
             func write(_ url: URL) {
@@ -16,7 +17,7 @@ enum NotesExt {
                     reply(["ok": false, "error": error.localizedDescription], nil)
                 }
             }
-            if let p = body["path"] as? String, !p.isEmpty {
+            if testMode, let p = body["path"] as? String, !p.isEmpty {
                 write(URL(fileURLWithPath: (p as NSString).expandingTildeInPath))
                 return
             }

@@ -224,7 +224,67 @@ func convertText(_ src: URL, to content: URL, markdown: Bool) throws -> TextMeta
     return meta
 }
 
-func importBook(_ url: URL, store: Store) throws -> [String: Any] {
+/// Test kipi (--snapshot): yalnızca başsız testlerin kullandığı kestirmeler bu kipte açılır.
+let testMode = CommandLine.arguments.contains("--snapshot")
+
+/// İçe aktarmanın ağır kısmı (okuma, özet, arşiv açma) bu sıralı kuyrukta, ana iş parçacığının dışında çalışır.
+let importQueue = DispatchQueue(label: "murekkep.import", qos: .userInitiated)
+
+enum ExtractResult { case ok, failed, tooBig }
+
+/// Arşivi `dst` klasörüne açar. Sıkıştırma bombasına karşı açıcının yazdığı bayt (ve süre) izlenir; sınır aşılırsa
+/// süreç öldürülür. Sonra arşivden çıkan sembolik bağlar silinir (kitap klasörünün dışını göstermesinler).
+/// Uzun sürebilir: ana iş parçacığında çağırma.
+func extractArchive(_ src: URL, to dst: URL) -> ExtractResult {
+    let size = ((try? fm.attributesOfItem(atPath: src.path))?[.size] as? NSNumber)?.uint64Value ?? 0
+    let maxBytes = min(UInt64(8) << 30, max(UInt64(1) << 30, size &* 20))   // en az 1 GB, en çok 8 GB
+    func run(_ tool: String, _ args: [String]) -> ExtractResult {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: tool)
+        p.arguments = args
+        p.standardInput = FileHandle.nullDevice
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return .failed }
+        let t0 = Date()
+        var over = false
+        while p.isRunning {
+            var info = rusage_info_v4()
+            let rc = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(p.processIdentifier, RUSAGE_INFO_V4, $0) }
+            }
+            if (rc == 0 && info.ri_logical_writes > maxBytes) || Date().timeIntervalSince(t0) > 300 {
+                over = true
+                p.terminate()
+                break
+            }
+            usleep(50_000)
+        }
+        p.waitUntilExit()
+        if over { return .tooBig }
+        return p.terminationStatus == 0 ? .ok : .failed
+    }
+    // Önce ditto: dosya adlarında bozuk karakter olan arşivlerde unzip yarıda kesiliyor.
+    var r = run("/usr/bin/ditto", ["-x", "-k", src.path, dst.path])
+    if r == .failed { r = run("/usr/bin/bsdtar", ["-xf", src.path, "-C", dst.path]) }
+    if r == .failed { r = run("/usr/bin/unzip", ["-o", "-qq", src.path, "-d", dst.path]) }
+    if let en = fm.enumerator(at: dst, includingPropertiesForKeys: [.isSymbolicLinkKey]) {
+        for case let u as URL in en where (try? u.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true {
+            try? fm.removeItem(at: u)
+        }
+    }
+    return r
+}
+
+/// Ana iş parçacığı dışında hazırlanmış (çıkarılmış/dönüştürülmüş) kitap; rafa `commitBook` ekler.
+struct PreparedBook {
+    let id: String, format: String, path: String
+    var title: String, author: String
+    let reused: Bool   // zaten raftaydı ve klasörü yerinde: hiçbir şey çıkarılmadı
+}
+
+/// İçe aktarmanın ağır kısmı. Store'a dokunmaz; `known` raftaki kitap kimliklerinin anlık kopyası.
+func prepareBook(_ url: URL, known: Set<String>) throws -> PreparedBook {
     let ext = url.pathExtension.lowercased()
     let format: String
     switch ext {
@@ -238,13 +298,13 @@ func importBook(_ url: URL, store: Store) throws -> [String: Any] {
         throw ImportError(message: "Dosya okunamadı: \(url.lastPathComponent)")
     }
     let id = SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
-    let now = Date().timeIntervalSince1970
     let dir = booksDir.appendingPathComponent(id)
-
-    if let i = store.index(id), fm.fileExists(atPath: dir.path) {
-        store.books[i]["opened"] = now
-        store.save()
-        return store.books[i]
+    let title = url.deletingPathExtension().lastPathComponent
+    if known.contains(id), fm.fileExists(atPath: dir.path) {
+        return PreparedBook(id: id, format: format, path: url.path, title: title, author: "", reused: true)
+    }
+    if (format == "txt" || format == "md") && data.count > 200 << 20 {
+        throw ImportError(message: "Metin dosyası çok büyük (en çok 200 MB): \(url.lastPathComponent)")
     }
 
     try? fm.removeItem(at: dir)
@@ -254,22 +314,8 @@ func importBook(_ url: URL, store: Store) throws -> [String: Any] {
         try fm.createDirectory(at: content, withIntermediateDirectories: true)
         switch format {
         case "epub":
-            // Önce ditto: dosya adlarında bozuk karakter olan arşivlerde unzip yarıda kesiliyor.
-            func extract(_ tool: String, _ args: [String]) -> Bool {
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: tool)
-                p.arguments = args
-                p.standardInput = FileHandle.nullDevice
-                p.standardOutput = FileHandle.nullDevice
-                p.standardError = FileHandle.nullDevice
-                do { try p.run() } catch { return false }
-                p.waitUntilExit()
-                return p.terminationStatus == 0
-            }
-            if !extract("/usr/bin/ditto", ["-x", "-k", url.path, content.path]) {
-                if !extract("/usr/bin/bsdtar", ["-xf", url.path, "-C", content.path]) {
-                    _ = extract("/usr/bin/unzip", ["-o", "-qq", url.path, "-d", content.path])
-                }
+            if extractArchive(url, to: content) == .tooBig {
+                throw ImportError(message: "Kitap açılınca çok büyüyor (bozuk ya da zararlı arşiv olabilir): \(url.lastPathComponent)")
             }
             guard fm.fileExists(atPath: content.appendingPathComponent("META-INF/container.xml").path) else {
                 throw ImportError(message: "Geçerli bir EPUB değil (ya da DRM korumalı): \(url.lastPathComponent)")
@@ -286,14 +332,27 @@ func importBook(_ url: URL, store: Store) throws -> [String: Any] {
         try? fm.removeItem(at: dir)
         throw error
     }
+    return PreparedBook(id: id, format: format, path: url.path,
+                        title: textMeta.title ?? title, author: textMeta.author ?? "", reused: false)
+}
 
+/// Hazırlanmış kitabı rafa ekler (ana iş parçacığında).
+func commitBook(_ p: PreparedBook, store: Store) throws -> [String: Any] {
+    let now = Date().timeIntervalSince1970
+    if let i = store.index(p.id) {
+        if p.reused {
+            store.books[i]["opened"] = now
+            store.save()
+            return store.books[i]
+        }
+    } else if p.reused {
+        throw ImportError(message: "Kitap bu arada raftan kaldırıldı; yeniden ekleyin.")
+    }
     let entry: [String: Any] = [
-        "id": id, "format": format,
-        "title": textMeta.title ?? url.deletingPathExtension().lastPathComponent,
-        "author": textMeta.author ?? "", "path": url.path,
+        "id": p.id, "format": p.format, "title": p.title, "author": p.author, "path": p.path,
         "added": now, "opened": now, "progress": 0,
     ]
-    if let i = store.index(id) { store.books[i] = entry } else { store.books.append(entry) }
+    if let i = store.index(p.id) { store.books[i] = entry } else { store.books.append(entry) }
     store.save()
     return entry
 }
@@ -322,7 +381,8 @@ final class InkScheme: NSObject, WKURLSchemeHandler {
 
         if comps.first == "pdf", comps.count == 3, isValidId(comps[1]), let n = Int(comps[2]) {
             let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
-            let h = Double(q?.first { $0.name == "h" }?.value ?? "") ?? 1400
+            let hq = Double(q?.first { $0.name == "h" }?.value ?? "") ?? 1400
+            let h = hq.isFinite ? hq : 1400   // "nan"/"inf" Double'a çevrilir; min/max NaN'ı elemez
             let id = comps[1]
             pdfQueue.async {
                 let data = self.render(id: id, page: n, height: CGFloat(max(100, min(h, 4400))))
@@ -386,15 +446,17 @@ final class InkScheme: NSObject, WKURLSchemeHandler {
         let doc: PDFDocument
         if let d = pdfDocs[id] { doc = d } else {
             guard let d = PDFDocument(url: booksDir.appendingPathComponent(id).appendingPathComponent("book.pdf")) else { return nil }
-            pdfDocs[id] = d
+            pdfDocs = [id: d]   // yalnızca son PDF bellekte kalsın (her açılan kitap birikmesin)
             doc = d
         }
-        guard let p = doc.page(at: page) else { return nil }
+        guard page >= 0, page < doc.pageCount, let p = doc.page(at: page) else { return nil }
         var size = p.bounds(for: .cropBox).size
         if p.rotation % 180 != 0 { size = CGSize(width: size.height, height: size.width) }
-        guard size.width > 0, size.height > 0 else { return nil }
-        let scale = height / size.height
-        let w = Int((size.width * scale).rounded()), h = Int(height.rounded())
+        guard size.width > 0, size.height > 0, size.width.isFinite, size.height.isFinite else { return nil }
+        // Aşırı en/boy oranlı sayfa (ör. 200000×10 pt) dev bir bit eşlem istemesin: en çok 6000 px, 40 MP.
+        var scale = min(height / size.height, 6000 / size.width, 6000 / size.height)
+        scale = min(scale, (40_000_000 / (size.width * size.height)).squareRoot())
+        let w = max(1, Int((size.width * scale).rounded())), h = max(1, Int((size.height * scale).rounded()))
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
         ctx.setFillColor(gray: 1, alpha: 1)
@@ -625,30 +687,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         if ready { openFiles(urls) } else { pending += urls }
     }
 
-    // Dosyaları kitaplığa ekler; sonuncuyu okuyucuda açar.
-    @discardableResult
-    func importFiles(_ urls: [URL]) -> [String: Any]? {
-        importFilesCounted(urls).last
-    }
-
-    /// İçe aktarır; sonuncu başarılı kitabı ve başarılı dosya sayısını döndürür.
-    func importFilesCounted(_ urls: [URL]) -> (last: [String: Any]?, count: Int) {
+    /// Dosyaları kitaplığa ekler. Okuma/çıkarma arka planda (büyük kitaplar arayüzü dondurmasın), rafa ekleme
+    /// ana iş parçacığında; bitince sonuncu başarılı kitap ve başarılı dosya sayısıyla `done` çağrılır.
+    func importFilesAsync(_ urls: [URL], done: @escaping (_ last: [String: Any]?, _ count: Int) -> Void) {
+        let known = Set(store.books.compactMap { $0["id"] as? String })
         var last: [String: Any]?
         var count = 0
-        for u in urls {
-            do { last = try importBook(u, store: store); count += 1 } catch let e as ImportError {
-                toJS(["type": "error", "message": e.message])
-            } catch {
-                toJS(["type": "error", "message": "Açılamadı: \(u.lastPathComponent)"])
+        importQueue.async {
+            for u in urls {
+                let r = Result { try prepareBook(u, known: known) }
+                DispatchQueue.main.async {
+                    do { last = try commitBook(try r.get(), store: self.store); count += 1 } catch let e as ImportError {
+                        self.toJS(["type": "error", "message": e.message])
+                    } catch {
+                        self.toJS(["type": "error", "message": "Açılamadı: \(u.lastPathComponent)"])
+                    }
+                }
             }
+            DispatchQueue.main.async { done(last, count) }
         }
-        return (last, count)
     }
 
+    /// İçe aktarır; sonuncuyu okuyucuda açar (birden çoksa rafı yeniler).
     func openFiles(_ urls: [URL]) {
-        let r = importFilesCounted(urls)
-        if let b = r.last { toJS(r.count > 1 ? ["type": "added", "count": r.count] : ["type": "open", "book": b]) }
+        importFilesAsync(urls) { last, count in
+            if let b = last { self.toJS(count > 1 ? ["type": "added", "count": count] : ["type": "open", "book": b]) }
+        }
         window.makeKeyAndOrderFront(nil)
+    }
+
+    // PDF araması: kendi kuyruğunda, kendi PDFDocument kopyasıyla (PDFKit belgeleri iş parçacıkları arasında paylaşılmaz).
+    private let searchQueue = DispatchQueue(label: "murekkep.pdfsearch", qos: .userInitiated)
+    private var searchDocs: [String: PDFDocument] = [:]   // yalnızca searchQueue'da
+    private var searchGen = 0          // searchLock ile korunur
+    private let searchLock = NSLock()
+    private func nextSearchGen() -> Int { searchLock.lock(); defer { searchLock.unlock() }; searchGen += 1; return searchGen }
+    /// Yeni arama başladıysa sırada bekleyen eskisini hiç yapma.
+    private func currentSearchGen() -> Int { searchLock.lock(); defer { searchLock.unlock() }; return searchGen }
+    private func searchDoc(_ id: String) -> PDFDocument? {
+        if let d = searchDocs[id] { return d }
+        let d = PDFDocument(url: booksDir.appendingPathComponent(id).appendingPathComponent("book.pdf"))
+        searchDocs = [:]
+        if let d { searchDocs[id] = d }
+        return d
     }
 
     private var infoDocs: [String: PDFDocument] = [:]
@@ -711,8 +792,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             ready = true
             var reply: [String: Any] = ["settings": store.settings]
             if !pending.isEmpty {
-                if let b = importFiles(pending) { reply["pending"] = b }
+                let urls = pending
                 pending = []
+                importFilesAsync(urls) { last, _ in
+                    if let b = last { reply["pending"] = b }
+                    reply["books"] = self.store.sorted
+                    replyHandler(reply, nil)
+                }
+                return
             }
             reply["books"] = store.sorted
             replyHandler(reply, nil)
@@ -744,8 +831,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             var out: [Int] = []
             if isValidId(id), let paths = body["paths"] as? [String] {
                 let root = booksDir.appendingPathComponent(id).appendingPathComponent("content")
+                let rootPath = root.standardizedFileURL.path + "/"
                 for p in paths {
-                    let a = try? fm.attributesOfItem(atPath: root.appendingPathComponent(p).path)
+                    let f = root.appendingPathComponent(p).standardizedFileURL
+                    let a = f.path.hasPrefix(rootPath) ? try? fm.attributesOfItem(atPath: f.path) : nil   // kitap klasörü dışı yok
                     out.append((a?[.size] as? NSNumber)?.intValue ?? 1)
                 }
             }
@@ -761,7 +850,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                     if let label = c.label, let pg = c.destination?.page {
                         outline.append(["label": label, "page": doc.index(for: pg), "level": level])
                     }
-                    if outline.count < 3000 { walk(c, level + 1) }
+                    if outline.count < 3000 && level < 32 { walk(c, level + 1) }
                 }
             }
             if let root = doc.outlineRoot { walk(root, 0) }
@@ -775,22 +864,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         case "pdfText":
             var text = ""
             if isValidId(id), let doc = pdfDoc(id) {
-                for n in body["pages"] as? [Int] ?? [] { text += (doc.page(at: n)?.string ?? "") + " " }
+                for n in (body["pages"] as? [Int] ?? []).prefix(8) where n >= 0 && n < doc.pageCount {
+                    text += (doc.page(at: n)?.string ?? "") + " "
+                }
             }
             replyHandler(text, nil)
         case "pdfSearch":
-            var hits: [[String: Any]] = []
-            if isValidId(id), let doc = pdfDoc(id), let q = body["q"] as? String, !q.isEmpty {
-                for sel in doc.findString(q, withOptions: [.caseInsensitive, .diacriticInsensitive]).prefix(300) {
-                    guard let pg = sel.pages.first else { continue }
-                    let ctx = sel.copy() as? PDFSelection
-                    ctx?.extend(atStart: 40)
-                    ctx?.extend(atEnd: 50)
-                    hits.append(["page": doc.index(for: pg), "hit": sel.string ?? q,
-                                 "text": (ctx?.string ?? sel.string ?? q).replacingOccurrences(of: "\n", with: " ")])
+            // Binlerce sayfalık PDF'te arama saniyeler sürebilir: kendi belge kopyasıyla arka planda ara.
+            guard isValidId(id), let q = body["q"] as? String, !q.isEmpty else { replyHandler([[String: Any]](), nil); return }
+            let gen = nextSearchGen()
+            searchQueue.async {
+                var hits: [[String: Any]] = []
+                if gen == self.currentSearchGen(), let doc = self.searchDoc(id) {
+                    for sel in doc.findString(q, withOptions: [.caseInsensitive, .diacriticInsensitive]).prefix(300) {
+                        guard let pg = sel.pages.first else { continue }
+                        let ctx = sel.copy() as? PDFSelection
+                        ctx?.extend(atStart: 40)
+                        ctx?.extend(atEnd: 50)
+                        hits.append(["page": doc.index(for: pg), "hit": sel.string ?? q,
+                                     "text": (ctx?.string ?? sel.string ?? q).replacingOccurrences(of: "\n", with: " ")])
+                    }
                 }
+                DispatchQueue.main.async { replyHandler(hits, nil) }
             }
-            replyHandler(hits, nil)
         case "external":
             if let s = body["url"] as? String, let u = URL(string: s),
                ["http", "https", "mailto"].contains(u.scheme?.lowercased() ?? "") {
@@ -827,7 +923,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                 let u = AVSpeechUtterance(string: text)
                 u.voice = voices(for: body["lang"] as? String ?? "tr-TR", preferred: body["voice"] as? String).first
                     ?? AVSpeechSynthesisVoice(language: "tr-TR")
-                let mult = max(0.6, min(1.6, body["rate"] as? Double ?? 1))
+                let r = body["rate"] as? Double ?? 1
+                let mult = r.isFinite ? max(0.6, min(1.6, r)) : 1
                 u.rate = AVSpeechUtteranceDefaultSpeechRate * Float(mult)
                 synth.speak(u)
             }
