@@ -1,12 +1,16 @@
 /* Sayfa çevirisi: sayfanın yerine, aynı düzenle çizilir (ayrı pencere değil) */
 #aitr { position: absolute; inset: 0; z-index: 3; background: var(--paper); color: var(--ink); overflow-x: hidden; overflow-y: auto; }
 #reader.scroll #aitr { top: 28px; bottom: 36px; }
+/* Taşan çeviri kayar: ince e-ink kaydırma çubuğu (kalın sistem çubuğu metni kitaba göre 15-17 px sola itiyordu) */
+#aitr::-webkit-scrollbar { width: 5px; }
+#aitr::-webkit-scrollbar-thumb { background: var(--mid); }
+#aitr::-webkit-scrollbar-track { background: transparent; }
 .aitr-body { position: absolute; inset: 0; box-sizing: border-box; overflow: hidden; column-fill: auto; hyphens: auto; -webkit-hyphens: auto;
   overflow-wrap: break-word; -webkit-user-select: text; user-select: text; }
-.aitr-body.flow { bottom: auto; min-height: 100%; overflow: visible; column-fill: balance; }
+.aitr-body.flow { bottom: auto; overflow: visible; }
 .aitr-body p { margin: 0 0 .55em; -webkit-user-select: text; user-select: text; }
 .aitr-body p.aitr-note { font-family: var(--ui); font-style: italic; color: var(--mid); text-align: left; overflow-wrap: anywhere; }
-.aitr-head { position: absolute; top: 10px; right: 14px; z-index: 2; display: flex; align-items: center; gap: 8px;
+.aitr-head { position: absolute; top: 10px; right: 74px; z-index: 2; display: flex; align-items: center; gap: 8px;
   font-family: var(--ui); font-size: 12px; letter-spacing: .04em; color: var(--mid); }
 .aitr-head button { padding: 3px 9px; font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--mid); cursor: pointer; }
 .aitr-head button:hover { border-color: var(--ink); }
@@ -57,9 +61,11 @@
 .aitr-job { font-variant-numeric: tabular-nums; }
 
 /* Özgün metinde: bu sayfanın çevirisi kayıtlı */
-#aitr-mark { position: absolute; top: 9px; right: 14px; z-index: 4; padding: 3px 9px; font-family: var(--ui); font-size: 12px; letter-spacing: .03em;
+#aitr-mark { position: absolute; top: 9px; right: 74px; z-index: 4; padding: 3px 9px; font-family: var(--ui); font-size: 12px; letter-spacing: .03em;
   color: var(--mid); background: var(--paper); border: 1px solid var(--mid); cursor: pointer; }
 #aitr-mark:hover { color: var(--ink); border-color: var(--ink); }
 #aitr-mark.hidden { display: none; }
 #reader.bar #aitr-mark { display: none; }
+/* Sağ üstteki ayraç kurdelesi (#ribbon, right:40px..64px) bu düğmelerin üstüne binmesin; dar pencerede dil adı gizlenir ki sayfa numarasına değmesin. */
+@media (max-width: 640px) { .aitr-lang, .aitr-job { display: none; } }
 .aitr-share { font-weight: 600; }
