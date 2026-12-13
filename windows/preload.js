@@ -31,14 +31,27 @@ else flush();
 
 // ---- Dosya sürükle-bırak (Swift: DropWebView.onDrop → openFiles) ----
 const hasFiles = e => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
-window.addEventListener('dragover', e => {
+function onDragOver(e) {
   if (!hasFiles(e)) return;
   e.preventDefault();
   e.dataTransfer.dropEffect = 'copy';
-});
-window.addEventListener('drop', e => {
+}
+function onDrop(e) {
   if (!hasFiles(e)) return;
   e.preventDefault();
   const paths = Array.from(e.dataTransfer.files).map(f => { try { return webUtils.getPathForFile(f); } catch { return ''; } }).filter(Boolean);
   if (paths.length) ipcRenderer.send('drop', paths);
-});
+}
+function hookDrops(w) {
+  w.addEventListener('dragover', onDragOver);
+  w.addEventListener('drop', onDrop);
+}
+hookDrops(window);
+// Kitap sayfası bir iframe'de (aynı köken, ink://app): oraya bırakılan dosya ana pencereye ulaşmaz ve
+// Chromium çerçeveyi file:// adresine götürmeye çalışır (engellenir) → hiçbir şey olmazdı. Mac'te DropWebView
+// bırakmayı görünüm düzeyinde yakaladığı için kitabın üstüne bırakmak da çalışır: her çerçeve yüklemesinde bağla
+// (iframe'in load olayı window'a yayılmaz: document'ta, yakalama evresinde dinle).
+document.addEventListener('load', e => {
+  const t = e.target;
+  if (t && t.tagName === 'IFRAME') { try { if (t.contentWindow) hookDrops(t.contentWindow); } catch {} }
+}, true);
