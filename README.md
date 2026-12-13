@@ -92,12 +92,13 @@ Drag a book (any of the formats below) onto the window, or click **Kitap Ekle…
 - E-ink grey paper, paper brightness, warm light, text weight, paper texture
 - Dark mode and themes (Mürekkep, sepia, custom; text contrast is always kept readable)
 - Focus mode: the current paragraph stays sharp, the rest fades
+- Keeps the screen on while you read, so it doesn't dim or lock mid-page; it lets go after a few idle minutes (5 / 10 / 30 min or never)
 
 **Navigation and notes**
 - Table of contents, in-book search (accent-insensitive), bookmarks, highlights, notes and export
 
 **Dictionary and translation**
-- Select a word to see its meaning below the page. On macOS it uses the system dictionaries; on Windows it uses an offline dictionary bundled with the app
+- Select a word to see its meaning below the page. On macOS it uses the system dictionaries; on Windows and Linux it uses an offline dictionary bundled with the app
 - Free online dictionary and translation, no API key needed (Wiktionary + MyMemory)
 - Select a sentence and press "文A" to see its translation in a bubble
 - Page-by-page AI translation with your own API key (Anthropic Claude, Google Gemini, OpenAI and OpenAI-compatible services): 65 languages, model selection. Translations are stored permanently and never billed twice
