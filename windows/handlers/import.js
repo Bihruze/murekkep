@@ -314,9 +314,13 @@ async function importBook(file, ctx) {
       const pdf = path.join(dir, 'book.pdf');
       await fsp.copyFile(file, pdf);
       // Swift: PDFDocument(url:) != nil. Kayıt başlığı Swift'teki gibi dosya adı (PDF başlığını pdfInfo verir).
-      let okPdf;
-      try { okPdf = !!(await require('./_pdfutil').pdfMeta(pdf)); } catch { okPdf = false; }
-      if (!okPdf) throw new ImportError(`PDF açılamadı: ${base}`);
+      let okPdf, locked = false;
+      try { okPdf = !!(await require('./_pdfutil').pdfMeta(pdf)); } catch (e) {
+        okPdf = false;
+        locked = /password/i.test(String((e && e.message) || e));   // pdf.js PasswordException: "No password given"
+      }
+      // Parolalı PDF (açılış parolası): parola sorulamıyor; "açılamadı" yerine nedenini söyle.
+      if (!okPdf) throw new ImportError(locked ? `Parola korumalı PDF açılamıyor: ${base}` : `PDF açılamadı: ${base}`);
     } else {
       try {
         meta = await convertText(textBuf, content, format === 'md');
