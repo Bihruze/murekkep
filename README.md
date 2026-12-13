@@ -1,6 +1,6 @@
 # Mürekkep
 
-An e-ink style book reader that is easy on the eyes. For macOS and Windows.
+An e-ink style book reader that is easy on the eyes. For macOS, Windows and Linux.
 
 Neutral grey paper, no pure white or pure black, pages that curl like real paper, proper hyphenation, and everything you need while reading: dictionary, translation, notes and read-aloud. The interface is in Turkish.
 
@@ -11,11 +11,13 @@ Neutral grey paper, no pure white or pure black, pages that curl like real paper
 | **macOS** | [Murekkep-Mac.zip](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Mac.zip) or the one-line installer below | Apple Silicon (M1 or later), macOS 13+ |
 | **Windows** | [Installer (x64)](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Setup-x64.exe) · [Portable](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Portable-x64.exe) | Windows 10 / 11, 64-bit |
 | **Windows on ARM** | [Installer (ARM64)](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Setup-arm64.exe) | Surface Pro X, Copilot+ PCs |
+| **Linux** | [AppImage (x86-64)](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Linux-x86_64.AppImage) · [.deb](https://github.com/Bihruze/murekkep/releases/latest/download/murekkep_amd64.deb) · [.tar.gz](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Linux-x64.tar.gz) | 64-bit; the .deb for Ubuntu 22.04+ / Debian 12+, the AppImage for most other distributions |
+| **Linux on ARM** | [AppImage (ARM64)](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Linux-arm64.AppImage) · [.deb](https://github.com/Bihruze/murekkep/releases/latest/download/murekkep_arm64.deb) · [.tar.gz](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Linux-arm64.tar.gz) | 64-bit ARM (aarch64) |
 
 Older versions and all files: [Releases](https://github.com/Bihruze/murekkep/releases).
 
 > [!NOTE]
-> **About the security warning.** Mürekkep is a free, open-source project and is not yet signed with a paid Apple Developer ID or a Windows code-signing certificate. Because of this, macOS and Windows show a one-time warning the first time you open it. The warning only means the publisher is not registered with Apple or Microsoft; it does not mean anything harmful was found. The full source code is in this repository, and every release is built from it automatically by [GitHub Actions](https://github.com/Bihruze/murekkep/actions).
+> **About the security warning.** Mürekkep is a free, open-source project and is not yet signed with a paid Apple Developer ID or a Windows code-signing certificate. Because of this, macOS and Windows show a one-time warning the first time you open it. The warning only means the publisher is not registered with Apple or Microsoft; it does not mean anything harmful was found. The full source code is in this repository, and every release is built from it automatically by [GitHub Actions](https://github.com/Bihruze/murekkep/actions). The Linux packages are not signed either (no signed apt repository); Linux shows no warning for this.
 
 ### Install on macOS
 
@@ -45,6 +47,30 @@ Mürekkep now opens normally. You only need to do this once.
 3. Mürekkep is installed for your user account (no administrator rights needed) and appears in the Start menu. EPUB, PDF, TXT and MD files open with it.
 
 Prefer not to install anything? The [portable version](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Portable-x64.exe) runs directly from any folder.
+
+### Install on Linux
+
+**Ubuntu, Debian, Linux Mint, Pop!_OS… (.deb, recommended there)**
+
+Download [murekkep_amd64.deb](https://github.com/Bihruze/murekkep/releases/latest/download/murekkep_amd64.deb) (on ARM: [murekkep_arm64.deb](https://github.com/Bihruze/murekkep/releases/latest/download/murekkep_arm64.deb)) and install it from a terminal in your Downloads folder:
+
+```sh
+sudo apt install ./murekkep_amd64.deb
+```
+
+Mürekkep appears in your applications menu, and EPUB, PDF, TXT and MD files offer it under **Open With**. Remove it with `sudo apt remove murekkep`. The .deb does not add an update source: install a newer .deb the same way to update.
+
+**Any distribution (AppImage)**
+
+1. Download [Murekkep-Linux-x86_64.AppImage](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Linux-x86_64.AppImage) (on ARM: [Murekkep-Linux-arm64.AppImage](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Linux-arm64.AppImage)).
+2. Make it executable: right-click → **Properties** → **Allow executing file as program**, or `chmod +x Murekkep-Linux-x86_64.AppImage`.
+3. Double-click it (or run `./Murekkep-Linux-x86_64.AppImage`).
+
+If it does not start, your system is missing FUSE 2: `sudo apt install libfuse2t64` (Ubuntu 24.04+) or `sudo apt install libfuse2` (Ubuntu 22.04), or start it without FUSE: `./Murekkep-Linux-x86_64.AppImage --appimage-extract-and-run`.
+
+Prefer a plain folder? Unpack the [.tar.gz](https://github.com/Bihruze/murekkep/releases/latest/download/Murekkep-Linux-x64.tar.gz) anywhere and run `./murekkep` inside it.
+
+More details (sandbox, data folder, building): [windows/LINUX.md](windows/LINUX.md).
 
 ### First steps
 
@@ -100,7 +126,9 @@ npm install
 npx electron .
 ```
 
-Details: [windows/WINDOWS.md](windows/WINDOWS.md).
+**Linux** (Node 20+): the same Electron app; run it the same way, or build the packages with `npm run dist:linux` (AppImage, .deb, .tar.gz).
+
+Details: [windows/WINDOWS.md](windows/WINDOWS.md), [windows/LINUX.md](windows/LINUX.md).
 
 ## Privacy
 
@@ -113,7 +141,7 @@ Details: [windows/WINDOWS.md](windows/WINDOWS.md).
 
 - `main.swift`, `ext/*.swift`: macOS app (WKWebView)
 - `web/`: the shared interface used by both platforms
-- `windows/`: Electron version, uses `web/` unchanged
+- `windows/`: Electron version (Windows and Linux), uses `web/` unchanged
 
 ## License
 

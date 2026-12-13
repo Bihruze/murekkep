@@ -163,6 +163,7 @@ MUREKKEP_HOME=/tmp/murekkep-test npx electron . \
 - **GitHub Actions** (`.github/workflows/build.yml`, depo kökünde): `windows-latest` üzerinde x64 ve arm64 için ayrı ayrı `npm ci` + `electron-builder --win --<arch> --publish never`; exe/zip dosyaları iş artefaktı olarak yüklenir. `v*` etiketi itildiğinde (`git tag v1.0.1 && git push --tags`) sürüm etiketten alınır ve dosyalar GitHub Release'e eklenir. Elle başlatmak için Actions → build → Run workflow.
 - Windows makinesinde yerel derleme: `cd windows && npm ci && npm run dist`.
 - Kod imzalama yok (sertifika yok) → Windows SmartScreen ilk açılışta uyarır.
+- **Linux** (AppImage, .deb, .tar.gz; x64 + arm64; CI'da xvfb duman testi): [LINUX.md](LINUX.md).
 
 ## Derleme ve kurulum (kullanıcı için)
 

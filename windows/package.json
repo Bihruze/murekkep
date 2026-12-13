@@ -3,6 +3,8 @@
   "productName": "Mürekkep",
   "version": "1.0.4",
   "description": "E-ink görünümlü kitap okuyucu (EPUB, PDF, TXT, MD) — Windows sürümü",
+  "license": "MIT",
+  "desktopName": "murekkep.desktop",
   "main": "main.js",
   "private": true,
   "scripts": {
@@ -11,7 +13,11 @@
     "dist:x64": "electron-builder --win --x64",
     "dist:arm64": "electron-builder --win --arm64",
     "dist:dir": "electron-builder --win --x64 --dir",
-    "dist:zip": "electron-builder --win zip --x64 && electron-builder --win zip --arm64"
+    "dist:zip": "electron-builder --win zip --x64 && electron-builder --win zip --arm64",
+    "dist:linux": "electron-builder --linux --x64 --config linux.config.js && electron-builder --linux --arm64 --config linux.config.js",
+    "dist:linux:x64": "electron-builder --linux --x64 --config linux.config.js",
+    "dist:linux:arm64": "electron-builder --linux --arm64 --config linux.config.js",
+    "dist:linux:dir": "electron-builder --linux --x64 --dir --config linux.config.js"
   },
   "devDependencies": {
     "electron": "^45.7.0",
@@ -119,6 +125,69 @@
     },
     "portable": {
       "artifactName": "Murekkep-Portable-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb",
+        "tar.gz"
+      ],
+      "executableName": "murekkep",
+      "syncDesktopName": true,
+      "icon": "build/icons",
+      "category": "Office;Viewer;Education;",
+      "mimeTypes": [
+        "application/epub+zip",
+        "application/pdf",
+        "text/plain",
+        "text/markdown",
+        "text/x-markdown"
+      ],
+      "synopsis": "E-ink style e-book reader",
+      "description": "E-ink style e-book reader for EPUB, PDF, TXT and Markdown",
+      "maintainer": "Bihruze <98262967+Bihruze@users.noreply.github.com>",
+      "vendor": "Bihruze",
+      "desktop": {
+        "entry": {
+          "Name": "Mürekkep",
+          "GenericName": "E-book Reader",
+          "GenericName[tr]": "Kitap Okuyucu",
+          "Comment[tr]": "E-ink görünümlü kitap okuyucu (EPUB, PDF, TXT, Markdown)",
+          "Keywords": "ebook;e-book;epub;pdf;reader;e-ink;kitap;okuyucu;",
+          "StartupWMClass": "murekkep"
+        }
+      },
+      "artifactName": "Murekkep-Linux-${arch}.${ext}"
+    },
+    "appImage": {
+      "artifactName": "Murekkep-Linux-${arch}.${ext}"
+    },
+    "deb": {
+      "artifactName": "murekkep_${arch}.${ext}",
+      "priority": "optional",
+      "depends": [
+        "libgtk-3-0 | libgtk-3-0t64",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0 | libatspi2.0-0t64",
+        "libuuid1",
+        "libsecret-1-0",
+        "libgbm1",
+        "libasound2 | libasound2t64",
+        "libdrm2",
+        "libxkbcommon0"
+      ],
+      "recommends": [],
+      "executableArgs": [
+        "%F"
+      ],
+      "fpm": [
+        "--category",
+        "text"
+      ]
     },
     "electronLanguages": [
       "tr",

@@ -1,5 +1,6 @@
-# Mürekkep — Windows (Electron) derlemesi.
-# Her push/PR'da x64 ve arm64 için NSIS kurulum + taşınabilir exe + zip üretir ve artefakt olarak yükler.
+# Mürekkep — Windows ve Linux (Electron) + macOS derlemesi.
+# Her push/PR'da x64 ve arm64 için NSIS kurulum + taşınabilir exe + zip (Windows) ve AppImage + .deb + .tar.gz
+# (Linux) üretir ve artefakt olarak yükler. Linux işi paketleri gerçek Linux'ta açıp dener (xvfb, ekran görüntüsü).
 # v* etiketinde (ör. v1.0.1) dosyaları GitHub Release'e ekler; sürüm numarası etiketten alınır.
 name: build
 
@@ -78,14 +79,142 @@ jobs:
           path: dist/Murekkep-Mac.zip
           if-no-files-found: error
 
+  linux:
+    # x64: ubuntu-latest; arm64: GitHub'ın yerel arm64 koşucusu (açık depolarda ücretsiz) — çapraz derleme yok,
+    # böylece arm64 paketleri de arm64 makinede açılıp denenir.
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-latest
+            appimage: Murekkep-Linux-x86_64.AppImage
+            deb: murekkep_amd64.deb
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            appimage: Murekkep-Linux-arm64.AppImage
+            deb: murekkep_arm64.deb
+    defaults:
+      run:
+        shell: bash
+        working-directory: windows
+    env:
+      ELECTRON_CACHE: ${{ github.workspace }}/.cache/electron
+      ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.cache/electron-builder
+      SHOTS: ${{ github.workspace }}/smoke
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+
+      - uses: actions/cache@v4
+        with:
+          path: .cache
+          key: electron-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('windows/package-lock.json') }}
+
+      - name: Sürümü etiketten al
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
+
+      - run: npm ci
+
+      - name: Derle (${{ matrix.arch }})
+        run: npx electron-builder --linux --${{ matrix.arch }} --config linux.config.js --publish never
+
+      - name: Çıktılar
+        run: |
+          ls -la dist
+          for f in "${{ matrix.appimage }}" "${{ matrix.deb }}" "Murekkep-Linux-${{ matrix.arch }}.tar.gz"; do
+            test -s "dist/$f" || { echo "::error::dist/$f yok"; exit 1; }
+          done
+          dpkg-deb --info "dist/${{ matrix.deb }}"
+
+      # .deb'i apt ile kur: bağımlılıkların bu Ubuntu'da (24.04, t64 paket adları) çözüldüğünü de sınar.
+      - name: .deb kur (+ xvfb)
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            xvfb xauth desktop-file-utils "./dist/${{ matrix.deb }}"
+          desktop-file-validate /usr/share/applications/murekkep.desktop
+          cat /usr/share/applications/murekkep.desktop
+          ls -l /usr/bin/murekkep /opt/Murekkep/murekkep /opt/Murekkep/chrome-sandbox
+          ls /usr/share/icons/hicolor/*/apps/murekkep.png
+          ls -l /etc/apparmor.d/murekkep 2>/dev/null || echo "AppArmor profili kurulmadı"
+          sysctl kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || true
+          unshare -Ur true && echo "kullanıcı ad alanı: var" || echo "kullanıcı ad alanı: kapalı (AppImage --no-sandbox ile açılır)"
+
+      - name: Test kitabı
+        run: python3 tools/make-test-epub.py "$RUNNER_TEMP/test.epub"
+
+      # Geliştirme modu: Electron'un chrome-sandbox'ı root'a ait ve SUID olmalı (Ubuntu 24.04 AppArmor ayrıcalıksız
+      # kullanıcı ad alanını kısıtlıyor); --no-sandbox yerine gerçek sanal alanla denenir.
+      - name: Duman testi — geliştirme modu (npx electron .)
+        run: |
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+          tools/linux-smoke.sh "dev-${{ matrix.arch }}" "$RUNNER_TEMP/test.epub" "$SHOTS" npx electron .
+
+      # AppImage: FUSE gerekmesin diye --appimage-extract-and-run. Sanal alan kararını AppImage'ın kendi AppRun'ı verir
+      # (kullanıcı ad alanı yoksa --no-sandbox ekler) — kullanıcının bilgisayarında olan da bu.
+      - name: Duman testi — AppImage
+        run: |
+          chmod +x "dist/${{ matrix.appimage }}"
+          tools/linux-smoke.sh "appimage-${{ matrix.arch }}" "$RUNNER_TEMP/test.epub" "$SHOTS" \
+            "dist/${{ matrix.appimage }}" --appimage-extract-and-run
+
+      # Kurulu .deb: postinst'in chrome-sandbox izinleri ve AppArmor profiliyle, gerçek sanal alanda.
+      - name: Duman testi — kurulu .deb (/usr/bin/murekkep)
+        run: tools/linux-smoke.sh "deb-${{ matrix.arch }}" "$RUNNER_TEMP/test.epub" "$SHOTS" /usr/bin/murekkep
+
+      # Debian 12 ve Ubuntu 22.04'te kurulabiliyor mu, tüm paylaşımlı kütüphaneler bulunuyor mu (ldd).
+      - name: .deb kurulum denemesi — Debian 12, Ubuntu 22.04
+        run: |
+          if ! command -v docker >/dev/null; then echo "::warning::docker yok, atlandı"; exit 0; fi
+          for img in debian:12 ubuntu:22.04; do
+            echo "::group::$img"
+            docker run --rm -v "$PWD/dist:/d:ro" "$img" bash -euc '
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends "/d/${{ matrix.deb }}" >/dev/null
+              test -x /opt/Murekkep/murekkep
+              if ldd /opt/Murekkep/murekkep | grep "not found"; then exit 1; fi
+              dpkg -s murekkep | grep -E "^(Version|Depends):"
+              echo "kuruldu: $(. /etc/os-release; echo "$PRETTY_NAME")"
+            '
+            echo "::endgroup::"
+          done
+
+      - name: Duman testi ekran görüntüleri
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-linux-${{ matrix.arch }}
+          path: smoke/
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Murekkep-linux-${{ matrix.arch }}
+          path: |
+            windows/dist/*.AppImage
+            windows/dist/*.deb
+            windows/dist/*.tar.gz
+          if-no-files-found: error
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, mac]
+    needs: [build, mac, linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: out
+          pattern: Murekkep-*      # paketler; smoke-* (ekran görüntüleri) sürüme girmez
           merge-multiple: true
       - run: ls -la out
       - uses: softprops/action-gh-release@v2
