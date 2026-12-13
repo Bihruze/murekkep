@@ -16,6 +16,10 @@ function postMessage(msg) {
   });
 }
 contextBridge.exposeInMainWorld('webkit', { messageHandlers: { app: { postMessage } } });
+// Yalnızca test (main.js --snapshot --fakewin): Mac'te çalışırken sayfa kendini Windows'ta sansın.
+if (process.argv.includes('--murekkep-fakewin')) {
+  contextBridge.executeInMainWorld({ func: () => Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'Win32' }) });
+}
 
 // ---- yerel → JS ----
 // Sayfa betikleri (App) yüklenmeden gelen iletiler kuyrukta bekler.

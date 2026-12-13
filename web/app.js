@@ -56,11 +56,20 @@ function log(m) { errors.push(String(m)); api('log', { msg: String(m) }); }
 window.addEventListener('error', e => log(`${e.message} @${e.lineno}`));
 window.addEventListener('unhandledrejection', e => log('promise: ' + (e.reason && e.reason.message || e.reason)));
 
+// Kısayol yazımı: arayüz metinleri Mac simgeleriyle (⌘F) yazılır; Windows'ta (Electron) "Ctrl+F" olarak gösterilir.
+const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
+function keyText(s) {
+  if (IS_MAC || typeof s !== 'string') return s;
+  return s.replace(/⌃⌘F/g, 'F11').replace(/⌘([+−])/g, 'Ctrl $1').replace(/⌘/g, 'Ctrl+')
+    .replace(/⇧/g, 'Shift+').replace(/⌥/g, 'Alt+').replace(/⌃/g, 'Ctrl+');
+}
+
 function h(tag, attrs, ...kids) {
   const e = document.createElement(tag);
   for (const k in attrs || {}) {
     const v = attrs[k];
     if (k === 'class') e.className = v;
+    else if (k === 'title' && typeof v === 'string') e.title = keyText(v);
     else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
     else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
   }
@@ -73,7 +82,7 @@ function h(tag, attrs, ...kids) {
 
 function toast(text) {
   const t = $('#toast');
-  t.textContent = text;
+  t.textContent = keyText(text);
   t.classList.remove('hidden');
   clearTimeout(toast.t);
   toast.t = setTimeout(() => t.classList.add('hidden'), 4500);
@@ -1450,6 +1459,7 @@ function renderTOC() {
 
 function renderPrefs() {
   const el = $('#prefs');
+  const kb = s => h('b', {}, keyText(s));   // kısayol (Windows'ta Ctrl+…)
   const vl = speechLang();
   if (!voiceCache[vl]) {
     voiceCache[vl] = [];
@@ -1489,12 +1499,12 @@ function renderPrefs() {
     row('Düzen', toggle('twoPage', 'İki sayfa (geniş pencerede)'), toggle('justify', 'İki yana yasla'),
       btn('Türkçe heceleme', S.hyphen, () => { setS({ hyphen: !S.hyphen }); if (cur && !cur.pdf) showChapter(cur.idx, { frac: fracNow() }); })),
     h('div', { class: 'hint' },
-      h('b', {}, '→ / Boşluk'), ' sonraki sayfa · ', h('b', {}, '←'), ' önceki', h('br'),
-      h('b', {}, '⌘+ / ⌘−'), ' yazı boyutu · ', h('b', {}, '⌘T'), ' içindekiler', h('br'),
-      h('b', {}, '⌘F'), ' ara · ', h('b', {}, '⌘B'), ' yer imi · ', h('b', {}, '⌘U'), ' altını çiz · ', h('b', {}, '⌘R'), ' sesli oku', h('br'),
-      h('b', {}, '⌘D'), ' koyu/açık · ', h('b', {}, '⌘L'), ' kitaplık · ', h('b', {}, '⌃⌘F'), ' tam ekran', h('br'),
+      kb('→ / Boşluk'), ' sonraki sayfa · ', kb('←'), ' önceki', h('br'),
+      kb('⌘+ / ⌘−'), ' yazı boyutu · ', kb('⌘T'), ' içindekiler', h('br'),
+      kb('⌘F'), ' ara · ', kb('⌘B'), ' yer imi · ', kb('⌘U'), ' altını çiz · ', kb('⌘R'), ' sesli oku', h('br'),
+      kb('⌘D'), ' koyu/açık · ', kb('⌘L'), ' kitaplık · ', kb('⌃⌘F'), ' tam ekran', h('br'),
       S.flow === 'scroll' && !(cur && cur.pdf)
-        ? ['Kaydırarak okurken: tekerlek ya da izleme dörtgeniyle kaydır; ', h('b', {}, 'Boşluk / ↓'), ' bir ekran ilerletir, ', h('b', {}, '⇧Boşluk / ↑'),
+        ? ['Kaydırarak okurken: tekerlek ya da ' + (IS_MAC ? 'izleme dörtgeniyle' : 'dokunmatik yüzeyle') + ' kaydır; ', kb('Boşluk / ↓'), ' bir ekran ilerletir, ', kb('⇧Boşluk / ↑'),
           ' geri alır; bölüm sonunda bir kez daha basmak sonraki bölümü açar. Sayfanın ortasına tıklamak menüyü açar.']
         : 'Sayfanın sağına/soluna tıklamak da sayfa çevirir; ortası menüyü açar.'));
   emit('prefs', el, { row, btn, stepper, toggle });
@@ -1540,6 +1550,12 @@ function doCmd(name) {
 function onKey(e) {
   if (emit('key', e)) { e.preventDefault(); return; }
   if (!cur) return;
+  // Yazı alanında (arama, not, API anahtarı…) basılan tuşlar sayfa çevirmesin.
+  const t = e.target, tn = t && t.tagName ? t.tagName.toLowerCase() : '';
+  if (tn === 'input' || tn === 'textarea' || tn === 'select' || (t && t.isContentEditable)) return;
+  // Windows'ta AltGr = Ctrl+Alt (Türkçe Q'da @ € ₺ { } …): karakter yazımıdır, kısayol değil.
+  if (e.ctrlKey && e.altKey && !IS_MAC) return;
+  if (e.getModifierState && e.getModifierState('AltGraph')) return;
   const k = e.key;
   if (e.metaKey || e.ctrlKey) {
     if (k === '=' || k === '+') { bigger(); e.preventDefault(); }
@@ -1673,7 +1689,7 @@ const App = {
   next, prev, goTo, setS, doCmd, pageClick, textClick, cancelClick, edgeW, updateEdge, toggleTwo, runSearch, pageText, hyphenateTR, addHighlight,
   // --- eklenti API'si (FEATURES.md) ---
   pageParas,
-  on, emit, api, h, $, kv, toast, log, clean, clamp, libFilters, registerPanel, addToolButton,
+  on, emit, api, h, $, kv, toast, keyText, isMac: IS_MAC, log, clean, clamp, libFilters, registerPanel, addToolButton,
   togglePanel, closePanels, panelOpen, openBook, showLibrary, renderLibrary, relayout, showChapter, gotoPage, showPDF,
   hlRange, applyHighlights, gotoHighlight, progress, currentLabel, speechLang, coverEl, bookURL,
   xhrText,
@@ -1685,6 +1701,7 @@ const App = {
 window.App = App;
 
 document.addEventListener('keydown', onKey);
+if (!IS_MAC) for (const el of document.querySelectorAll('[title]')) el.title = keyText(el.title);   // index.html ipuçları
 document.addEventListener('mousemove', e => { if (cur) onHover(e.clientY); });
 pdfEl.addEventListener('click', e => pageClick(e.clientX, pdfEl.clientWidth));
 pdfEl.addEventListener('wheel', onWheel, { passive: false });

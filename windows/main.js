@@ -1,7 +1,7 @@
 // Mürekkep — Windows (Electron) ana süreci. main.swift'in karşılığı: pencere, ink:// dosya sunucusu,
 // JS köprüsü (komut kayıt sistemi), menü, test düzeneği (--snapshot). Sözleşme: WINDOWS.md
 'use strict';
-const { app, BrowserWindow, protocol, ipcMain, dialog, shell, screen, session } = require('electron');
+const { app, BrowserWindow, Menu, protocol, ipcMain, dialog, shell, screen, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
@@ -11,7 +11,7 @@ function arg(name) {
   const i = argv.indexOf(name);
   return i >= 0 && i + 1 < argv.length ? argv[i + 1] : null;
 }
-const VALUE_FLAGS = new Set(['--open', '--snapshot', '--delay', '--width', '--js', '--flipdemo']);
+const VALUE_FLAGS = new Set(['--open', '--snapshot', '--delay', '--width', '--js', '--flipdemo', '--keys', '--js2']);
 const BOOK_EXTS = new Set(['.epub', '.pdf', '.txt', '.text', '.md', '.markdown']);
 /** Komut satırındaki kitap dosyaları (Windows'ta "Birlikte aç" / dosya ilişkilendirme bu yoldan gelir). */
 function bookArgs(list) {
@@ -292,6 +292,8 @@ function createWindow() {
       nodeIntegration: false,
       spellcheck: false,
       backgroundThrottling: !testing,   // test penceresi görünmez; zamanlayıcılar yavaşlamasın
+      // Test: --fakewin → sayfa navigator.platform'u 'Win32' görür (Mac'te Windows kısayol yazımını denemek için; preload.js).
+      additionalArguments: testing && argv.includes('--fakewin') ? ['--murekkep-fakewin'] : [],
     },
   });
   const wc = win.webContents;
@@ -313,6 +315,20 @@ function createWindow() {
     return { action: 'deny' };
   });
   wc.on('will-attach-webview', e => e.preventDefault());
+  // Sağ tık menüsü: Electron'da hiç yok (WKWebView'de sistem menüsü var). Yazı alanlarında (API anahtarı, arama,
+  // not) Kes/Kopyala/Yapıştır, seçili kitap metninde Kopyala. Kelimeye sağ tık sözlüğü açar (dict.js; olay gelmez).
+  wc.on('context-menu', (_e, p) => {
+    const f = p.editFlags || {};
+    const items = p.isEditable
+      ? [{ label: 'Geri Al', role: 'undo', enabled: f.canUndo }, { type: 'separator' },
+         { label: 'Kes', role: 'cut', enabled: f.canCut }, { label: 'Kopyala', role: 'copy', enabled: f.canCopy },
+         { label: 'Yapıştır', role: 'paste', enabled: f.canPaste }, { type: 'separator' },
+         { label: 'Tümünü Seç', role: 'selectAll', enabled: f.canSelectAll }]
+      : p.selectionText && p.selectionText.trim() ? [{ label: 'Kopyala', role: 'copy' }] : [];
+    if (!items.length) return;
+    if (testing) { console.log('CONTEXTMENU: ' + items.filter(i => i.label).map(i => i.label + (i.enabled === false ? '(-)' : '')).join(', ')); return; }
+    Menu.buildFromTemplate(items).popup({ window: win });
+  });
 
   if (!testing) {
     win.once('ready-to-show', () => win.show());
@@ -338,6 +354,35 @@ function runSnapshot(file, delay, js) {
       if (js) {
         try { await wc.executeJavaScript(js, true); } catch (e) { await out('JSERR: ' + ((e && e.message) || e)); }
         await new Promise(r => setTimeout(r, 1200));
+      }
+      // --keys "Ctrl+R,Space,F11": gerçek tuş olayları (menü kısayolları, Chromium yakınlaştırma/yenileme denemeleri);
+      // ardından --js2 çalışır (sonucu okumak için).
+      const keys = arg('--keys');
+      if (keys) {
+        for (const spec of keys.split(',').filter(Boolean)) {
+          const parts = spec.split('+'), mods = [];
+          let key = parts.pop();
+          if (key === '') key = 'Plus';
+          for (const m of parts) mods.push({ Ctrl: 'control', Shift: 'shift', Alt: 'alt', Meta: 'meta', AltGr: 'altgraph' }[m] || m.toLowerCase());
+          if (key === 'RightClick') {   // sağ tık (ortadaki noktaya ya da odaktaki öğeye)
+            const r = await wc.executeJavaScript('(() => { const a = document.activeElement, b = a && a !== document.body ? a.getBoundingClientRect() : null; return b ? [b.x + 5, b.y + b.height / 2] : [innerWidth / 2, innerHeight / 2]; })()');
+            for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x: Math.round(r[0]), y: Math.round(r[1]), button: 'right', clickCount: 1 });
+            await new Promise(r => setTimeout(r, 400));
+            continue;
+          }
+          if (key === 'WheelUp' || key === 'WheelDown') {   // Ctrl+WheelUp: tekerlekle yakınlaştırma denemesi
+            wc.sendInputEvent({ type: 'mouseWheel', x: 300, y: 300, deltaX: 0, deltaY: key === 'WheelUp' ? 120 : -120, modifiers: mods });
+            await new Promise(r => setTimeout(r, 400));
+            continue;
+          }
+          wc.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers: mods });
+          if (key.length === 1 || key === 'Space') wc.sendInputEvent({ type: 'char', keyCode: key === 'Space' ? ' ' : key, modifiers: mods });
+          wc.sendInputEvent({ type: 'keyUp', keyCode: key, modifiers: mods });
+          await new Promise(r => setTimeout(r, 400));
+        }
+        const js2 = arg('--js2');
+        if (js2) { try { await wc.executeJavaScript(js2, true); } catch (e) { await out('JSERR: ' + ((e && e.message) || e)); } }
+        await new Promise(r => setTimeout(r, 600));
       }
       let dbg;
       try { dbg = await wc.executeJavaScript('App.debug()'); } catch (e) { dbg = (e && e.message) || String(e); }
