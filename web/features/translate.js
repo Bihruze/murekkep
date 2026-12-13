@@ -224,12 +224,39 @@
     renderPop(text, { nokey: true });
   }
 
+  // Çift tıkta kelimeyi kendimiz seçeriz (Chromium/Windows): tıklarken fare bir piksel kayarsa ilk tık tek harf seçer,
+  // Chromium da "zaten seçim var" diye çift tıkta kelimeyi seçmez; dokunmatik ekranda çift dokunuş hiç seçim yapmaz.
+  const WCH = /[\p{L}\p{M}\p{N}\u00AD]/u, APOS = /['’]/;
+  const isW = (s, i) => i >= 0 && i < s.length && (WCH.test(s[i]) || (APOS.test(s[i]) && WCH.test(s[i - 1] || '') && WCH.test(s[i + 1] || '')));
+  function wordAt(doc, x, y) {
+    const c = doc.caretRangeFromPoint ? doc.caretRangeFromPoint(x, y) : null, n = c && c.startContainer;
+    if (!n || n.nodeType !== 3) return null;
+    const s = n.data;
+    let a = c.startOffset;
+    if (!isW(s, a) && isW(s, a - 1)) a--;
+    if (!isW(s, a)) return null;
+    let b = a + 1;
+    while (isW(s, a - 1)) a--;
+    while (isW(s, b)) b++;
+    const r = doc.createRange();
+    r.setStart(n, a); r.setEnd(n, b);
+    return [...r.getClientRects()].some(q => x >= q.left - 2 && x <= q.right + 2 && y >= q.top - 2 && y <= q.bottom + 2) ? r : null;
+  }
+  const within = (r, w) => w.compareBoundaryPoints(Range.START_TO_START, r) <= 0 && w.compareBoundaryPoints(Range.END_TO_END, r) >= 0;
+  // Kelimenin içindeki tek harf: kayan tıklamanın artığı, bilerek yapılmış seçim değil.
+  function stray(r) {
+    const n = r.startContainer;
+    return n === r.endContainer && n.nodeType === 3 && App.clean(n.data.slice(r.startOffset, r.endOffset)).length === 1 &&
+      (isW(n.data, r.startOffset - 1) || isW(n.data, r.endOffset));
+  }
+
   App.on('doc', doc => {
     closeSel(); hideBtn();
     const check = () => {
         const sel = App.frame.contentWindow.getSelection();
         const text = sel && !sel.isCollapsed ? App.clean(String(sel)).replace(/\s+/g, ' ').trim() : '';
-        if (!text || !/\p{L}/u.test(text) || !App.cur || App.cur.pdf) { hideBtn(); return hide(); }
+        if (!text || !/\p{L}/u.test(text) || !App.cur || App.cur.pdf || stray(sel.getRangeAt(0))) { hideBtn(); return hide(); }
+        if (document.getElementById('dict-pop')) { hideBtn(); return hide(); }   // sağ tık / uzun basma sözlüğü açık: üstüne kart açma
         if (isLong(text)) {   // cümle: altta şerit yerine seçimin üstünde çeviri simgesi
           hide();
           selText = text.slice(0, 4000); selRects = [...sel.getRangeAt(0).getClientRects()];
@@ -244,7 +271,11 @@
         run(text, range.cloneRange());
     };
     doc.addEventListener('selectionchange', () => { clearTimeout(timer); timer = setTimeout(check, 350); });
-    doc.addEventListener('dblclick', () => { clearTimeout(timer); timer = setTimeout(check, 0); });   // çift tık: anlam hemen
+    doc.addEventListener('dblclick', e => {   // çift tık: anlam hemen
+      const sel = doc.defaultView.getSelection(), w = e.button === 0 && sel ? wordAt(doc, e.clientX, e.clientY) : null;
+      if (w && (!sel.rangeCount || sel.isCollapsed || (within(sel.getRangeAt(0), w) && String(sel) !== w.toString()))) { sel.removeAllRanges(); sel.addRange(w); }
+      clearTimeout(timer); timer = setTimeout(check, 0);
+    });
     doc.addEventListener('mousedown', e => { if (e.button === 0) closeSel(); });
     doc.addEventListener('scroll', () => { hideBtn(); closeSel(); if (bar.classList.contains('at-word')) hide(); }, true);   // kelime kaydı: kart kelimeden kopmasın
   });

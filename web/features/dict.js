@@ -84,6 +84,7 @@
 
   function show(text, anchor) {
     close();
+    if (window.TrBar) TrBar.hide();   // kelime kartıyla üst üste binmesin
     const cur = App.cur;
     if (!cur || cur.pdf || !text) return;
     const lang = String(cur.lang || 'tr').toLowerCase();

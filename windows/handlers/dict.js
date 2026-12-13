@@ -163,6 +163,13 @@ module.exports = (reg, ctx) => {
     // Kök: Türkçede Vikisözlük'ün çekimli biçim dizini, İngilizcede basit ek kuralları
     const lemmas = code === 'tr' ? forms(word) : englishLemmas(word);
     for (const l of lemmas) if ((r = attempt(lowerIn(String(l), code), own))) return r;
+    // Dili bilinmeyen kitap (TXT/MD, dc:language'sız EPUB) 'tr' sayılır; Mac sözlükleri İngilizce çekimleri yine bulur.
+    // Türkçe harfi olmayan sözcükte, Türkçe ekleri kırpmadan önce İngilizce kökleri İngilizce sözlüklerde dene
+    // ("acknowledged" → "aç" değil "acknowledge").
+    if (code === 'tr' && /^[a-z'’-]+$/.test(word)) {
+      const en = all.filter(x => x.lang === 'en');
+      for (const l of englishLemmas(word)) if ((r = attempt(l, en))) return r;
+    }
     // Ekleri sondan kırp; ünsüz yumuşamasını geri al (kitab → kitap)
     const hard = { b: 'p', c: 'ç', d: 't', 'ğ': 'k', g: 'k' };
     const cs = [...word];
