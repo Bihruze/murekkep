@@ -20,9 +20,11 @@ enum AitrExt {
     }
 
     /// HTTP hata yanıtından Türkçe ipuçlu kısa ileti.
-    static func httpError(_ status: Int, _ obj: [String: Any], _ data: Data?) -> String {
+    /// Sunucu iletisi arayüze gider: anahtarı yankılayan servislerde (ör. "Incorrect API key: sk-…") anahtarı gizle.
+    static func httpError(_ status: Int, _ obj: [String: Any], _ data: Data?, key: String) -> String {
         var msg = ((obj["error"] as? [String: Any])?["message"] as? String) ?? (obj["error"] as? String) ?? ""
-        if msg.isEmpty, let d = data, let s = String(data: d.prefix(300), encoding: .utf8) { msg = s }
+        if msg.isEmpty, let d = data { msg = String(decoding: d.prefix(300), as: UTF8.self) }
+        if key.count >= 4 { msg = msg.replacingOccurrences(of: key, with: "•••") }
         let hint = status == 401 || status == 403 || (status == 400 && msg.lowercased().contains("api key")) ? "API anahtarı kabul edilmedi. " : status == 429 ? "İstek sınırı ya da bakiye doldu. " : status == 404 ? "Model ya da adres bulunamadı. " : ""
         return "\(hint)(HTTP \(status)) \(msg.prefix(260))"
     }
@@ -52,10 +54,18 @@ enum AitrExt {
         return m
     }
 
-    static func saveKeys(_ k: [String: String]) {
-        guard let d = try? JSONSerialization.data(withJSONObject: k) else { return }
-        try? d.write(to: keysURL, options: .atomic)
-        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: keysURL.path)
+    /// Geçici dosya baştan 0600 açılır, sonra yerine taşınır: anahtar hiçbir an başkalarınca okunabilir durmaz.
+    @discardableResult
+    static func saveKeys(_ k: [String: String]) -> Bool {
+        guard let d = try? JSONSerialization.data(withJSONObject: k) else { return false }
+        let tmp = supportDir.appendingPathComponent(".ai-keys.\(UUID().uuidString).tmp")
+        let fd = open(tmp.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else { return false }
+        let n = d.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+        let ok = n == d.count && fsync(fd) == 0
+        close(fd)
+        guard ok, rename(tmp.path, keysURL.path) == 0 else { unlink(tmp.path); return false }
+        return true
     }
 
     static func register() {
@@ -111,7 +121,7 @@ enum AitrExt {
                 if let err = err { done(["error": "Bağlantı hatası: \(err.localizedDescription)"]); return }
                 let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
                 let obj = (data.flatMap { try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any] ?? [:]
-                if status < 200 || status >= 300 { done(["error": httpError(status, obj, data)]); return }
+                if status < 200 || status >= 300 { done(["error": httpError(status, obj, data, key: key)]); return }
                 var models: [[String: String]] = []
                 switch provider {
                 case "anthropic":
@@ -139,8 +149,7 @@ enum AitrExt {
             var k = loadKeys()
             let key = (body["key"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if key.isEmpty { k.removeValue(forKey: p) } else { k[p] = key }
-            saveKeys(k)
-            reply(true, nil)
+            reply(saveKeys(k), nil)
         }
         Ext.handlers["aiKeys"] = { _, _, reply in
             reply(loadKeys().mapValues { _ in true }, nil)   // yalnızca hangi sağlayıcıda anahtar olduğu
@@ -155,7 +164,8 @@ enum AitrExt {
             guard !text.isEmpty, !model.isEmpty else { reply(["error": "Metin ya da model boş."], nil); return }
             let customSystem = (body["system"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             // İsteğe bağlı çıktı sınırı: varsayılan 16000, 64...16000 arasına sıkıştırılır.
-            let maxTokens = (body["maxTokens"] as? NSNumber).map { $0.doubleValue.isFinite ? max(64, min(16000, Int($0.doubleValue))) : 16000 } ?? 16000
+            // (Önce Double'da sıkıştır: Int(1e300) Swift'te çalışma anında çöker.)
+            let maxTokens = (body["maxTokens"] as? NSNumber).map { $0.doubleValue.isFinite ? Int(max(64, min(16000, $0.doubleValue))) : 16000 } ?? 16000
             let source = (body["source"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let from = source.isEmpty || source.lowercased() == "auto" ? "" : " from \(source)"
             let system = !customSystem.isEmpty ? customSystem : "You are a literary translator. Translate the user's text\(from) into \(target). The text is one page of a book and may begin or end mid-sentence; translate it as it is. Keep the paragraph breaks. Output only the translation, with no preface, notes or quotation marks around it."
@@ -210,7 +220,7 @@ enum AitrExt {
                     r2.httpBody = try? JSONSerialization.data(withJSONObject: p2)
                     send(r2, retried: true); return
                 }
-                if status < 200 || status >= 300 { done(["error": httpError(status, obj, data)]); return }
+                if status < 200 || status >= 300 { done(["error": httpError(status, obj, data, key: key)]); return }
                 var out = ""
                 switch provider {
                 case "anthropic":

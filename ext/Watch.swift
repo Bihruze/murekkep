@@ -247,43 +247,50 @@ enum WatchExt {
         }
     }
 
-    /// Ana iş parçacığında, küçük partiler halinde içe aktarır (arayüz donmasın).
+    /// Dosyaları sırayla içe aktarır: okuma/çıkarma içe aktarma kuyruğunda, rafa ekleme ana iş parçacığında (arayüz donmasın).
     static func importBatch(_ app: AppDelegate, _ g: Int, _ files: [Found], _ start: Int, added: Int, failed: Int, retry: Double?) {
         guard g == gen else { finish(app, g, added: added, failed: failed, retry: nil); return }
-        var i = start, added = added, failed = failed
-        var seen = seenMap(app)
-        let t0 = Date()
-        while i < files.count, i - start < 3, Date().timeIntervalSince(t0) < 0.05 {
-            let f = files[i]; i += 1
-            var rec: [String: Any] = ["m": f.m, "s": f.s]
-            let before = app.store.books.count
-            let opened = Dictionary(app.store.books.compactMap { b -> (String, Any)? in
-                guard let id = b["id"] as? String, let o = b["opened"] else { return nil }
-                return (id, o)
-            }, uniquingKeysWith: { a, _ in a })
-            do {
-                // importFiles yerine doğrudan importBook: arka plan taramasında hata bildirimi (toast) gösterme.
-                let entry = try importBook(URL(fileURLWithPath: f.path), store: app.store)
-                if let id = entry["id"] as? String {
-                    rec["id"] = id
-                    if app.store.books.count > before {
-                        rec["a"] = true; added += 1
-                    } else if let o = opened[id], let k = app.store.index(id) {
-                        app.store.books[k]["opened"] = o   // zaten raftaydı: sıralamasını bozma
+        guard start < files.count else { finish(app, g, added: added, failed: failed, retry: retry); return }
+        let f = files[start]
+        let known = Set(app.store.books.compactMap { $0["id"] as? String })
+        importQueue.async {
+            // importFiles yerine doğrudan prepare/commit: arka plan taramasında hata bildirimi (toast) gösterme.
+            let prepared = Result { try prepareBook(URL(fileURLWithPath: f.path), known: known) }
+            DispatchQueue.main.async {
+                guard g == gen else {
+                    // İzleme bu arada değişti/kapandı: rafa ekleme; yeni çıkarılmış klasörü artık bırakma.
+                    if case .success(let pb) = prepared, !pb.reused, app.store.index(pb.id) == nil {
+                        importQueue.async { try? fm.removeItem(at: booksDir.appendingPathComponent(pb.id)) }
                     }
+                    finish(app, g, added: added, failed: failed, retry: nil)
+                    return
                 }
-            } catch {
-                rec["err"] = true; failed += 1
+                var added = added, failed = failed
+                var rec: [String: Any] = ["m": f.m, "s": f.s]
+                let before = app.store.books.count
+                let opened = Dictionary(app.store.books.compactMap { b -> (String, Any)? in
+                    guard let id = b["id"] as? String, let o = b["opened"] else { return nil }
+                    return (id, o)
+                }, uniquingKeysWith: { a, _ in a })
+                do {
+                    let entry = try commitBook(try prepared.get(), store: app.store)
+                    if let id = entry["id"] as? String {
+                        rec["id"] = id
+                        if app.store.books.count > before {
+                            rec["a"] = true; added += 1
+                        } else if let o = opened[id], let k = app.store.index(id) {
+                            app.store.books[k]["opened"] = o   // zaten raftaydı: sıralamasını bozma
+                        }
+                    }
+                } catch {
+                    rec["err"] = true; failed += 1
+                }
+                var seen = seenMap(app)
+                seen[f.path] = rec
+                app.store.kv["watch.seen"] = seen
+                app.store.save()
+                importBatch(app, g, files, start + 1, added: added, failed: failed, retry: retry)
             }
-            seen[f.path] = rec
-        }
-        if i > start { app.store.kv["watch.seen"] = seen; app.store.save() }
-        if i < files.count {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
-                importBatch(app, g, files, i, added: added, failed: failed, retry: retry)
-            }
-        } else {
-            finish(app, g, added: added, failed: failed, retry: retry)
         }
     }
 
