@@ -1406,8 +1406,177 @@ async function showPDF(p, quiet) {
   savePos();
   if (cur.speaking) speakPage();
   emit('page');
+  pdfLayers(sp.pages, imgs, tok);
   const nx = sp.pages[sp.pages.length - 1] + 1;
-  if (nx < pd.count) new Image().src = url(nx);
+  if (nx < pd.count) { new Image().src = url(nx); pdfWords(nx); }
+}
+
+// ---------- PDF metin katmanı ----------
+// Sayfa görüntüsünün üstüne, aynı boyutta saydam bir iframe: sözcükler görünmez yazıyla kutularına oturtulur.
+// Böylece çift tıklama (kelime anlamı), sürükleyerek seçme (文A çeviri), kopyalama ve sağ tık sözlüğü PDF'te de çalışır.
+// Belge kabuk tarafından yazılır (srcdoc, script-src 'none' CSP; metin textContent ile); eklentiler 'doc' olayıyla bağlanır.
+// Metni olmayan (taranmış) sayfada katman kurulmaz: eskisi gibi yalnızca görüntü.
+const pdfWordsCache = new Map();   // 'kitap:sayfa' → Promise<{w,h,items}|null>
+function pdfWords(n) {
+  const key = cur.entry.id + ':' + n;
+  let p = pdfWordsCache.get(key);
+  if (!p) {
+    p = Promise.resolve().then(() => api('pdfWords', { id: cur.entry.id, page: n })).catch(() => null);
+    pdfWordsCache.set(key, p);
+    while (pdfWordsCache.size > 16) pdfWordsCache.delete(pdfWordsCache.keys().next().value);
+  }
+  return p;
+}
+
+async function pdfLayers(pages, imgs, tok) {
+  const book = cur;
+  const data = await Promise.all(pages.map(pdfWords));
+  if (cur !== book || !cur.pdf || tok !== cur.pdf.tok) return;
+  if (!cur.lang) {   // PDF'te dil bilgisi yok: ilk metinden tahmin et (kelime anlamı/çeviri yönü için)
+    const g = guessLang(data.map(d => (d && d.items || []).map(i => i.t).join(' ')).join(' '));
+    if (g) cur.lang = g;
+  }
+  pages.forEach((n, j) => {
+    const d = data[j];
+    if (d && Array.isArray(d.items) && d.items.length && imgs[j].isConnected) {
+      try { pdfLayer(n, imgs[j], d.items); } catch (e) { log('pdf metin: ' + e.message); }
+    }
+  });
+}
+
+// Çok kaba bir dil tahmini: sık geçen kısa sözcükler ve Türkçeye özgü harfler. Emin değilse ''.
+function guessLang(text) {
+  const w = (text.toLocaleLowerCase('tr').match(/\p{L}+/gu) || []).slice(0, 3000);
+  if (w.length < 20) return '';
+  const SW = {
+    tr: 've bir bu da de için ile çok ne gibi daha olan ama sonra kadar değil ki mi ben sen o onun diye her şey',
+    en: 'the and of to in is that it was for with as he on be at by this his had not are but from or have you',
+    de: 'der die und das ist nicht sie ich er es den mit sich des auf ein eine dem zu von für auch wie',
+    fr: 'le la les et des est une pas que qui dans pour il elle du au sur ne se en avec son plus',
+    es: 'el la los las que de y en un una por con no se su para es al lo como más pero',
+  };
+  const score = {};
+  for (const [k, list] of Object.entries(SW)) { const set = new Set(list.split(' ')); score[k] = w.filter(x => set.has(x)).length / w.length; }
+  score.tr += (text.match(/[ğışĞİŞ]/g) || []).length / Math.max(1, w.length) * 0.5;
+  const best = Object.entries(score).sort((a, b) => b[1] - a[1])[0];
+  return best[1] >= 0.05 ? best[0] : '';
+}
+
+function pdfLayer(n, img, items) {
+  // Görüntünün çizildiği alan (object-fit: contain), #pdf'in içerik koordinatlarında.
+  const bw = img.offsetWidth, bh = img.offsetHeight, ar = img.naturalWidth / img.naturalHeight;
+  if (!bw || !bh || !(ar > 0)) return;
+  let PW = bw, PH = bh;
+  if (bw / bh > ar) PW = bh * ar; else PH = bw / ar;
+  const fr = document.createElement('iframe');
+  fr.className = 'pdf-text';
+  // sandbox yok: WebKit, betiği kapalı (sandbox) belgede kabuğun dinleyicilerini de çalıştırmıyor. Bölüm iframe'i gibi
+  // betik CSP ile kapalı; içerik yalnızca textContent ile yazılır (HTML ayrıştırılmaz).
+  fr.setAttribute('scrolling', 'no');
+  fr.tabIndex = -1;
+  fr.title = `Sayfa ${n + 1} metni`;
+  Object.assign(fr.style, { left: img.offsetLeft + (bw - PW) / 2 + 'px', top: img.offsetTop + (bh - PH) / 2 + 'px', width: PW + 'px', height: PH + 'px' });
+  const sel = S.dark ? 'rgba(255,255,255,.3)' : 'rgba(0,0,0,.24)';
+  fr.srcdoc = '<!DOCTYPE html><html><head><meta charset="utf-8">' +
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'none\'">' +
+    '<style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent}' +
+    'body{position:relative;font-family:sans-serif;line-height:1;white-space:pre;color:transparent;-webkit-text-fill-color:transparent;' +
+    '-webkit-user-select:text;user-select:text;cursor:default;-webkit-touch-callout:default}' +
+    '.l{position:absolute;transform-origin:0 0;white-space:pre}.w{cursor:text}' +
+    `::selection{background:${sel};color:transparent;-webkit-text-fill-color:transparent}</style></head><body></body></html>`;
+  fr.addEventListener('load', () => {
+    const doc = fr.contentDocument;
+    if (!doc || !doc.body || doc.body.firstChild || !fr.isConnected) return;
+    doc.documentElement.setAttribute('lang', cur.lang || 'tr');
+    doc.documentElement.setAttribute('data-ink-pdf', String(n));
+    pdfTextBuild(doc, items, PW, PH);
+    const win = fr.contentWindow;
+    doc.addEventListener('click', e => onPdfTextClick(e, fr));
+    doc.addEventListener('dblclick', cancelClick);
+    doc.addEventListener('keydown', onKey);
+    doc.addEventListener('wheel', onWheel, { passive: false });
+    doc.addEventListener('mousemove', e => onHover(e.clientY + fr.getBoundingClientRect().top));
+    doc.addEventListener('copy', e => {
+      const t = clean(String(win.getSelection())).replace(/\s+/g, ' ').trim();
+      if (t) { e.clipboardData.setData('text/plain', t); e.preventDefault(); }
+    });
+    // Bir sayfada seçim başlayınca öbür sayfadaki eski seçim kalksın (çift sayfa).
+    doc.addEventListener('mousedown', () => {
+      for (const f of pdfEl.querySelectorAll('iframe.pdf-text')) if (f !== fr) { try { f.contentWindow.getSelection().removeAllRanges(); } catch (err) { /* yok say */ } }
+    });
+    emit('doc', doc);
+  });
+  pdfEl.append(fr);
+}
+
+// Metin katmanını kurar. Aynı satırdaki sözcükler tek bir satır öğesinde (blok) art arda dizilir; her sözcüğün
+// genişliği letter-spacing ile kutusuna, aradaki boşluk da tam aralığa getirilir. (Sözcük başına ayrı blok olsaydı
+// Chromium her bloğun sonuna "satır sonu" seçim vurgusu çizip sözcükleri üst üste karartıyordu.)
+// Döndürülmüş yazı (r = 90/180/270) tek parça bir blokta rotate + scaleX ile kutusuna oturur.
+function pdfTextBuild(doc, items, PW, PH) {
+  const rows = [];
+  for (const it of items) {
+    const r = [90, 180, 270].includes(it.r) ? it.r : 0;
+    const o = { t: String(it.t), x: it.x * PW, y: it.y * PH, w: Math.max(0, it.w * PW), h: Math.max(1, it.h * PH), r };
+    const row = rows[rows.length - 1], p = row && row.items[row.items.length - 1];
+    const same = p && !r && !p.r && Math.abs(o.y - p.y) < p.h * 0.4 && Math.abs(o.h - row.h) < row.h * 0.25 && o.x > p.x + p.w - p.h * 0.5;
+    if (same) row.items.push(o); else rows.push({ items: [o], h: o.h, r });
+  }
+  const reads = [];   // {el, want, n} ölçülecek öğe, hedef genişlik, karakter sayısı — önce hepsi okunur, sonra yazılır
+  for (const row of rows) {
+    const el = doc.createElement('div');
+    el.className = 'l';
+    const f = row.items[0];
+    if (row.r) {   // döndürülmüş: tek parça
+      const side = row.r % 180 ? f.w : f.h, len = row.r % 180 ? f.h : f.w;
+      const ox = row.r === 90 || row.r === 180 ? f.x + f.w : f.x, oy = row.r === 180 || row.r === 270 ? f.y + f.h : f.y;
+      Object.assign(el.style, { left: ox.toFixed(2) + 'px', top: oy.toFixed(2) + 'px', fontSize: side.toFixed(2) + 'px' });
+      const w = doc.createElement('span'); w.className = 'w'; w.textContent = f.t; el.append(w, ' ');
+      doc.body.append(el);
+      reads.push({ el: w, box: el, rot: row.r, len });   // ölçülen: sözcük; döndürülen: satır öğesi
+      continue;
+    }
+    Object.assign(el.style, { left: f.x.toFixed(2) + 'px', top: Math.min(...row.items.map(o => o.y)).toFixed(2) + 'px', fontSize: row.h.toFixed(2) + 'px' });
+    row.items.forEach((o, i) => {
+      const prev = row.items[i - 1];
+      if (prev && !/\s$/.test(prev.t) && !/^\s/.test(o.t)) {
+        const gap = o.x - (prev.x + prev.w);
+        if (gap > prev.h * 0.12) { const g = doc.createElement('span'); g.textContent = ' '; el.append(g); reads.push({ el: g, want: gap, n: 1 }); }
+        else if (Math.abs(gap) > 0.3) { reads.push({ shift: true, gap }); }   // bitişik parça (yazı tipi değişimi): kaydırma
+      }
+      const w = doc.createElement('span');
+      w.className = 'w';
+      w.textContent = o.t;
+      const sh = reads[reads.length - 1];
+      if (sh && sh.shift && !sh.el) { sh.el = w; }
+      el.append(w);
+      reads.push({ el: w, want: o.w, n: [...o.t].length || 1 });
+    });
+    const end = doc.createElement('span'); end.textContent = ' ';   // satırlar arası boşluk (seçilen metinde), genişliği sıfır
+    el.append(end);
+    reads.push({ el: end, want: 0, n: 1 });
+    doc.body.append(el);
+  }
+  const widths = reads.map(x => (x.el && !x.shift ? x.el.getBoundingClientRect().width : 0));
+  reads.forEach((x, i) => {
+    if (x.shift) { if (x.el) x.el.style.marginLeft = x.gap.toFixed(2) + 'px'; return; }
+    if (x.rot) { const k = widths[i] > 0 ? x.len / widths[i] : 1; x.box.style.transform = `rotate(${x.rot}deg) scaleX(${k.toFixed(4)})`; return; }
+    if (widths[i] > 0 || x.want > 0) x.el.style.letterSpacing = ((x.want - widths[i]) / x.n).toFixed(3) + 'px';
+  });
+}
+
+// Metin katmanındaki tıklama: #pdf'teki tıklamanın aynısı (kenarlar sayfa çevirir, orta üst menü), ama
+// çift tıklama ve seçim tıklaması bir şey yapmaz. Sözcüğün üstündeki tek tık kısa gecikmeyle işlenir ki
+// çift tıklamanın ilk tıkı sayfayı çevirmesin.
+function onPdfTextClick(e, fr) {
+  if (!cur || !cur.pdf) return;
+  if (emit('frameclick', e)) return;
+  clearTimeout(clickT);
+  if (e.detail > 1) return;
+  try { if (String(fr.contentWindow.getSelection()).trim()) return; } catch (err) { return; }
+  const x = fr.getBoundingClientRect().left + e.clientX - pdfEl.getBoundingClientRect().left, w = pdfEl.clientWidth;
+  if (!(e.target && e.target.closest && e.target.closest('.w'))) return pageClick(x, w);
+  clickT = setTimeout(() => { if (cur && cur.pdf) pageClick(x, w); }, 260);
 }
 
 function pdfStep(d) {
@@ -1938,6 +2107,7 @@ const App = {
   xhrText,
   rectPage, showRect, scrollToY, fracNow, gotoFrac,   // kaydırma modunu da bilen konum yardımcıları
   BASE, DEFAULTS, frame, reader,
+  frameOf: doc => { try { return (doc && doc.defaultView && doc.defaultView.frameElement) || frame; } catch (e) { return frame; } },   // belgenin iframe'i (PDF metin katmanı ya da bölüm)
   get S() { return S; }, get cur() { return cur; }, get colors() { return colors; },
   get books() { return books; }, set books(v) { books = v; },
 };

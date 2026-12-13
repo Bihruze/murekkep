@@ -10,7 +10,7 @@
 // Dışa açık işlevler (hepsi async, Electron hazır olduktan sonra çağrılmalı):
 //   pdfMeta(dosyaYolu)            → {pages, title, author}   (açılamazsa throw)  — içe aktarma için
 //   pdfTitle(dosyaYolu)           → başlık (üst veri ya da ilk sayfanın en büyük yazılı anlamlı satırı; '' olabilir)
-//   bookInfo(id) / bookText(id, sayfalar) / bookSearch(id, q) / bookPage(id, n, h) → pdf.js komutları için
+//   bookInfo(id) / bookText(id, sayfalar) / bookSearch(id, q) / bookWords(id, n) / bookPage(id, n, h) → pdf.js komutları için
 //   forgetBook(id)                → önbellekteki belgeyi bırak
 'use strict';
 const { app, BrowserWindow, session } = require('electron');
@@ -192,6 +192,10 @@ async function bookSearch(id, q) {
   if (!hasBook(id)) return [];
   return call('search', bookKey(id), q);
 }
+async function bookWords(id, n) {
+  if (!hasBook(id) || !Number.isInteger(n) || n < 0) return { w: 0, h: 0, items: [] };
+  return call('words', bookKey(id), n);
+}
 async function bookPage(id, n, height) {
   if (!hasBook(id) || !Number.isInteger(n) || n < 0) return null;
   return serial(async () => {
@@ -219,4 +223,4 @@ async function pdfMeta(file) {
 }
 async function pdfTitle(file) { return (await pdfMeta(file)).title; }
 
-module.exports = { pdfMeta, pdfTitle, bookInfo, bookText, bookSearch, bookPage, forgetBook, grayPNG };
+module.exports = { pdfMeta, pdfTitle, bookInfo, bookText, bookSearch, bookWords, bookPage, forgetBook, grayPNG };

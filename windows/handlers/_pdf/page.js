@@ -1,7 +1,7 @@
 // Gizli PDF penceresinin betiği (handlers/_pdfutil.js yükler). pdf.js ile belge açar, sayfa çizer,
 // metin çıkarır, arar. Ana süreç işlevleri executeJavaScript('PDFW.ad(...)') ile çağırır.
 // Swift karşılıkları: InkScheme.render, pdfInfo/pdfTitle, pdfText, pdfSearch (main.swift).
-import { getDocument, GlobalWorkerOptions } from './pdfjs/build/pdf.mjs';
+import { getDocument, GlobalWorkerOptions, Util } from './pdfjs/build/pdf.mjs';
 
 GlobalWorkerOptions.workerSrc = new URL('./pdfjs/build/pdf.worker.mjs', location.href).href;
 const BASE = new URL('./pdfjs/', location.href).href;
@@ -193,6 +193,80 @@ async function search(key, q) {
   return hits;
 }
 
+/** pdfWords: sayfanın metin parçaları ve kutuları, çizilen görüntüye (cropBox + döndürme) göre 0…1, sol üst köşeden.
+ *  {w, h, items:[{t, x, y, w, h, r?}]} (r: 90/180/270, yazı yönü) — pdf.js parçaları (çoğunlukla satır ya da yazı tipi değişene kadar bir koşu). */
+async function words(key, n) {
+  const doc = await open(key);
+  const pg = await page(doc, n);
+  const out = { w: 0, h: 0, items: [] };
+  if (!pg) return out;
+  const vp = pg.getViewport({ scale: 1 });
+  const W = vp.width, H = vp.height;
+  if (!(W > 0 && H > 0)) return out;
+  out.w = W; out.h = H;
+  let tc;
+  try { tc = await pg.getTextContent(); } catch { return out; }
+  const r4 = v => Math.round(v * 10000) / 10000;
+  // Sözcük konumları için belgenin kendi yazı tipleri (pdf.js onları çizimde FontFace olarak yükler). Sayfa henüz
+  // çizilmediyse yazı tipleri yoktur: küçük bir çizimle yüklet. Yine yoksa genel aile (serif/sans-serif) ile kestirilir.
+  const names = [...new Set(tc.items.filter(i => i.str && i.str.trim()).map(i => i.fontName))];
+  const loaded = nm => { try { return document.fonts.check(`10px "${nm}"`); } catch { return false; } };
+  if (names.length && !names.every(loaded)) {
+    try {
+      const v = pg.getViewport({ scale: 24 / H }), cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.ceil(v.width)); cv.height = Math.max(1, Math.ceil(v.height));
+      await pg.render({ canvasContext: cv.getContext('2d'), canvas: cv, viewport: v }).promise;
+    } catch {}
+  }
+  const mctx = document.createElement('canvas').getContext('2d');
+  const measure = (str, it) => {
+    const st = (tc.styles && tc.styles[it.fontName]) || {};
+    mctx.font = loaded(it.fontName) ? `100px "${it.fontName}", ${st.fontFamily || 'sans-serif'}` : `100px ${st.fontFamily || 'sans-serif'}`;
+    return mctx.measureText(str).width;
+  };
+  for (const it of tc.items) {
+    if (typeof it.str !== 'string' || !it.str.trim() || out.items.length >= 12000) continue;
+    const st = (tc.styles && tc.styles[it.fontName]) || {};
+    const m = Util.transform(vp.transform, it.transform);
+    const fh = Math.hypot(m[2], m[3]);   // yazı yüksekliği (görünüm birimi)
+    if (!(fh > 0)) continue;
+    const asc = st.ascent ? st.ascent : st.descent ? 1 + st.descent : 0.8;   // pdf.js metin katmanıyla aynı varsayım
+    // Yazının yönü ve uzunluğu: yatay yazıda it.width (metin uzayı), dikeyde it.height.
+    const len = (st.vertical ? it.height : it.width) * Math.hypot(vp.transform[0], vp.transform[1]);
+    const ang = Math.atan2(m[1], m[0]);
+    const c = Math.cos(ang), s = Math.sin(ang);
+    // Taban çizgisi başı (m[4], m[5]); "yukarı" yönü (s, -c) çarpı yükseklik. Dört köşenin eksen hizalı kutusu.
+    const ux = s * fh, uy = -c * fh;
+    const x0 = m[4] + ux * asc, y0 = m[5] + uy * asc;                 // sol üst
+    const xs = [x0, x0 + c * len, x0 - ux, x0 + c * len - ux], ys = [y0, y0 + s * len, y0 - uy, y0 + s * len - uy];
+    const L = Math.min(...xs), T = Math.min(...ys), R = Math.max(...xs), B = Math.max(...ys);
+    if (!(R - L > 0 && B - T > 0) || R < 0 || B < 0 || L > W || T > H) continue;
+    const deg = ((Math.round(ang * 2 / Math.PI) % 4) + 4) % 4 * 90;   // yazı yönü, saat yönünde (y aşağı)
+    const toks = it.str.match(/\S+|\s+/g) || [];
+    if (deg || st.vertical || toks.length < 2) {
+      const item = { t: it.str, x: r4(L / W), y: r4(T / H), w: r4((R - L) / W), h: r4((B - T) / H) };
+      if (deg) item.r = deg;
+      out.items.push(item);
+      continue;
+    }
+    // Yatay koşuyu sözcüklere böl: sözcük genişlikleri yazı tipinden ölçülür, kalan uzunluk boşluklara paylaştırılır
+    // (iki yana yaslı satırda aralıklar değişkendir). Tutmazsa her şey orantılı ölçeklenir.
+    const ws = toks.map(t => measure(t, it));
+    const sp = toks.map(t => /^\s/.test(t));
+    const wordSum = ws.reduce((a, w, i) => a + (sp[i] ? 0 : w), 0), spaceN = toks.reduce((a, t, i) => a + (sp[i] ? t.length : 0), 0);
+    const hs = Math.hypot(m[0], m[1]) / fh;   // yatay ölçek (Tz)
+    let k = fh / 100 * hs, gap = spaceN ? (len - wordSum * k) / spaceN : 0;
+    if (!loaded(it.fontName) || !(gap >= 0) || gap > fh * 3) { const tot = ws.reduce((a, b) => a + b, 0); k = tot > 0 ? len / tot : 0; gap = null; }
+    let pos = L;
+    toks.forEach((t, i) => {
+      const w = sp[i] && gap != null ? gap * t.length : ws[i] * k;
+      if (!sp[i] && w > 0 && out.items.length < 12000) out.items.push({ t, x: r4(pos / W), y: r4(T / H), w: r4(w / W), h: r4((B - T) / H) });
+      pos += w;
+    });
+  }
+  return out;
+}
+
 /** Sayfa görüntüsü: cropBox + döndürme, beyaz zemin, yüksekliği `height` px; gri tonlu bayt dizisi döner. */
 async function render(key, n, height) {
   const doc = await open(key);
@@ -223,4 +297,4 @@ async function render(key, n, height) {
   return { w, h, gray };
 }
 
-window.PDFW = { info, meta, text, search, render, forget };
+window.PDFW = { info, meta, text, search, words, render, forget };

@@ -4,7 +4,7 @@
 (() => {
   App.on('doc', doc => {
     const win = doc.defaultView, body = doc.body;
-    if (!win || !body) return;
+    if (!win || !body || doc.documentElement.hasAttribute('data-ink-pdf')) return;   // PDF metin katmanı: boyutlar kutulara göre
     const base = parseFloat(win.getComputedStyle(body).fontSize) || 16;
     let fixed = 0;
     for (const el of body.querySelectorAll('*')) {

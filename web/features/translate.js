@@ -7,7 +7,7 @@
   App.reader.append(bar);
   const enabled = () => App.S.trBar ?? true;
   const atWord = () => (App.S.trPos || 'word') === 'word';   // kart kelimenin altında mı, sayfanın altında mı
-  let seq = 0, timer = 0, lastText = '', anchor = null;
+  let seq = 0, timer = 0, lastText = '', anchor = null, anchorFrame = null;   // anchorFrame: kelimenin belgesinin iframe'i
   let ctx = null, lastArgs = null, ctxT = 0, ctxBusy = false, ctxNext = null, lastCtx = null;   // bağlamdaki anlam (yapay zekâ)
   const hide = () => { seq++; lastText = ''; anchor = null; ctx = null; clearTimeout(ctxT); ctxNext = null; bar.classList.add('hidden'); };
 
@@ -16,7 +16,7 @@
     const word = atWord() && anchor;
     bar.classList.toggle('at-word', !!word);
     if (!word) { bar.style.left = bar.style.top = ''; return; }
-    const fr = App.frame.getBoundingClientRect(), rr = App.reader.getBoundingClientRect();
+    const fr = (anchorFrame && anchorFrame.isConnected ? anchorFrame : App.frame).getBoundingClientRect(), rr = App.reader.getBoundingClientRect();
     const W = App.reader.clientWidth, H = App.reader.clientHeight, bw = bar.offsetWidth, bh = bar.offsetHeight;
     const cx = fr.left - rr.left + anchor.left + anchor.width / 2;
     const below = fr.top - rr.top + anchor.bottom + 10, above = fr.top - rr.top + anchor.top - 10 - bh;
@@ -91,7 +91,7 @@
 
   async function run(text, range) {
     const cur = App.cur;
-    if (!cur || cur.pdf) return hide();
+    if (!cur) return hide();
     const id = ++seq, lang = String(cur.lang || 'tr').toLowerCase();
     clearTimeout(ctxT); ctx = null;
     const A = window.Aitr;
@@ -151,7 +151,7 @@
   const sbtn = h('button', { id: 'tr-sel-btn', class: 'hidden', title: 'Seçilen metni çevir' }, '文A');
   const spop = h('div', { id: 'tr-sel-pop', class: 'hidden', role: 'dialog', 'aria-label': 'Çeviri' });
   document.body.append(sbtn, spop);
-  let selText = '', selRects = [], popSeq = 0;
+  let selText = '', selRects = [], selFrame = null, popSeq = 0;
   sbtn.addEventListener('mousedown', e => e.preventDefault());   // seçimi bozma
   sbtn.addEventListener('click', () => openSel());
   spop.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); closeSel(); } });
@@ -159,7 +159,8 @@
   function closeSel() { popSeq++; spop.classList.add('hidden'); }
   // Seçim dikdörtgenleri → kabuk koordinatlarında sınır kutusu (görünenler)
   function box(rects) {
-    const fr = App.frame.getBoundingClientRect(), fw = App.frame.clientWidth, fh = App.frame.clientHeight;
+    const f = selFrame && selFrame.isConnected ? selFrame : App.frame;
+    const fr = f.getBoundingClientRect(), fw = f.clientWidth, fh = f.clientHeight;
     const vis = rects.filter(r => r.width > 0 && r.right > 0 && r.left < fw && r.bottom > 0 && r.top < fh);
     if (!vis.length) return null;
     const top = Math.min(...vis.map(r => r.top)), first = vis.filter(r => r.top - top < 4);
@@ -205,7 +206,7 @@
   }
   async function openSel() {
     const text = selText, cur = App.cur;
-    if (!text || !cur || cur.pdf) return;
+    if (!text || !cur) return;
     hideBtn();
     const id = ++popSeq, A = window.Aitr;
     renderPop(text, { wait: true });
@@ -250,22 +251,25 @@
       (isW(n.data, r.startOffset - 1) || isW(n.data, r.endOffset));
   }
 
+  let lastDoc = null;   // son seçimin belgesi
   App.on('doc', doc => {
     closeSel(); hideBtn();
     const check = () => {
-        const sel = App.frame.contentWindow.getSelection();
+        const sel = doc.defaultView && doc.defaultView.getSelection();
         const text = sel && !sel.isCollapsed ? App.clean(String(sel)).replace(/\s+/g, ' ').trim() : '';
-        if (!text || !/\p{L}/u.test(text) || !App.cur || App.cur.pdf || stray(sel.getRangeAt(0))) { hideBtn(); return hide(); }
+        if (!text) { if (doc === lastDoc || !lastDoc || !lastDoc.defaultView) { hideBtn(); hide(); } return; }   // başka sayfanın (PDF çift sayfa) boş seçimi açık kartı kapatmasın
+        lastDoc = doc;
+        if (!/\p{L}/u.test(text) || !App.cur || stray(sel.getRangeAt(0))) { hideBtn(); return hide(); }
         if (document.getElementById('dict-pop')) { hideBtn(); return hide(); }   // sağ tık / uzun basma sözlüğü açık: üstüne kart açma
         if (isLong(text)) {   // cümle: altta şerit yerine seçimin üstünde çeviri simgesi
           hide();
-          selText = text.slice(0, 4000); selRects = [...sel.getRangeAt(0).getClientRects()];
+          selText = text.slice(0, 4000); selRects = [...sel.getRangeAt(0).getClientRects()]; selFrame = App.frameOf(doc);
           return placeBtn();
         }
         hideBtn();
         if (!enabled() || text.length > 300) return hide();
         const range = sel.getRangeAt(0);
-        anchor = range.getBoundingClientRect();
+        anchor = range.getBoundingClientRect(); anchorFrame = App.frameOf(doc);
         if (text === lastText) return place();
         lastText = text;
         run(text, range.cloneRange());
@@ -283,6 +287,7 @@
   App.on('key', e => { if (!spop.classList.contains('hidden') && e.key === 'Escape') { closeSel(); return true; } });
   App.on('key', e => { if (e.key === 'Escape' && !bar.classList.contains('hidden')) { hide(); return true; } });   // Esc önce kartı kapatır, kitap rafına atmaz
   window.addEventListener('resize', () => { hideBtn(); closeSel(); });
+  App.$('#pdf').addEventListener('scroll', () => { hideBtn(); closeSel(); if (bar.classList.contains('at-word')) hide(); }, { passive: true });   // büyütülmüş PDF kaydı
   App.on('page', () => { hide(); hideBtn(); closeSel(); });
   App.on('close', () => { hide(); hideBtn(); closeSel(); });
   App.on('prefs', (el, { row, btn }) => {
